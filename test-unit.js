@@ -1,0 +1,24 @@
+const H=require('./site/helpers.js');let pass=0,fail=0;
+function ok(n,c){c?pass++:fail++;console.log((c?'PASS':'FAIL')+' — '+n);}
+ok('fmtTime',H.fmtTime(65.25)==='1:05.2'&&H.fmtTime(0)==='0:00.0');
+const clips=[{id:'a',trimStart:0,trimEnd:4,speed:1},{id:'b',trimStart:2,trimEnd:8,speed:2}];
+ok('clipDur speed',H.clipDur(clips[1])===3);
+ok('totalDur',H.totalDur(clips)===7);
+const at=H.clipAt(clips,5);ok('clipAt',at.clip.id==='b'&&at.local===1);
+ok('sourceTime',H.sourceTime(clips[1],1)===4);
+const sp=H.splitClip(clips[0],1.5,'x');ok('split',sp&&sp[0].trimEnd===1.5&&sp[1].trimStart===1.5&&sp[1].id==='x');
+ok('split edge null',H.splitClip(clips[0],0.01,'x')===null);
+const tr=H.trimClip({trimStart:1,trimEnd:5,duration:6,speed:1},'right',2);ok('trim clamp duration',tr.trimEnd===6);
+const tr2=H.trimClip({trimStart:1,trimEnd:5,duration:6,speed:2},'left',0.5);ok('trim speed-aware',tr2.trimStart===2);
+ok('filter vivid',H.filterString({preset:'vivid',adj:{}}).includes('saturate(1.500)'));
+ok('filter mono+blur',H.filterString({preset:'mono',adj:{blur:3}}).includes('saturate(0.000)')&&H.filterString({preset:'mono',adj:{blur:3}}).includes('blur(3px)'));
+ok('transition null early',H.transitionMix(1,3,'crossfade')===null);
+const mix=H.transitionMix(2.75,3,'crossfade');ok('transition p',mix&&Math.abs(mix.p-.5)<.01);
+ok('textAnim pop',H.textAnim('pop',.2,2).scale>0.6);
+ok('textAnim typewriter',H.textAnim('typewriter',.6,3).chars===.5);
+ok('aspect 9:16',JSON.stringify(H.aspectSize('9:16',720))==='{"w":406,"h":720}');
+ok('aspect 16:9',H.aspectSize('16:9',1080).w===1080);
+const r=H.coverRect(100,100,200,100,1);ok('coverRect',r.w===200&&r.h===200&&r.y===-50);
+ok('fadeGain',H.fadeGain(.5,4,1,1)===.5&&H.fadeGain(2,4,1,1)===1&&H.fadeGain(3.5,4,1,1)===.5);
+ok('snap',H.snapTime(1.05,[0,1,2],.15)===1&&H.snapTime(1.4,[0,1,2],.15)===1.4);
+console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);
