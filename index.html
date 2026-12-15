@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CutLab — video editor by Bangees</title>
+<meta name="description" content="Free browser video editor: timeline, filters, text, music, export. No install, no watermark.">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b0b12">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+ <div class="brand"><span class="logo">✂️</span><div><b>CutLab</b><small>by Bangees · free, no watermark</small></div></div>
+ <div class="hbtns">
+  <button id="undoBtn" title="Undo">↩</button><button id="redoBtn" title="Redo">↪</button>
+  <button id="projectsBtn">Projects</button>
+  <button id="exportBtn" class="primary">Export ⬇</button>
+ </div>
+</header>
+<main>
+ <section id="stageWrap">
+  <div id="stage"><canvas id="preview" width="405" height="720"></canvas>
+   <div id="stageHint">Tap + Media to add clips, or play the sample project ▶</div></div>
+  <div id="transport">
+   <button id="playBtn" class="play">▶</button>
+   <span id="timeLabel">0:00.0 / 0:00.0</span>
+   <div class="spacer"></div>
+   <label class="mini">Format
+    <select id="aspectSel"><option>9:16</option><option>16:9</option><option>1:1</option><option>4:5</option></select></label>
+  </div>
+ </section>
+
+ <section id="panel">
+  <nav id="tabs">
+   <button data-tab="media" class="on">🎞️<span>Media</span></button>
+   <button data-tab="text">🔤<span>Text</span></button>
+   <button data-tab="sticker">😀<span>Stickers</span></button>
+   <button data-tab="audio">🎵<span>Audio</span></button>
+   <button data-tab="filter">🎨<span>Filters</span></button>
+   <button data-tab="clip">✂️<span>Clip</span></button>
+  </nav>
+  <div id="tabBody">
+   <div class="tabpage on" id="tab-media">
+    <button class="big" id="addMediaBtn">+ Add video / photo</button>
+    <input type="file" id="mediaInput" accept="video/*,image/*" multiple hidden>
+    <button class="ghost" id="sampleBtn">✨ Load sample project</button>
+    <p class="note">Files stay on your device. Projects autosave in this browser.</p>
+   </div>
+   <div class="tabpage" id="tab-text">
+    <div class="row"><input id="textInput" placeholder="Type your text…" value="Your text here"><button class="big sm" id="addTextBtn">+ Add</button></div>
+    <div id="textProps" class="props"></div>
+   </div>
+   <div class="tabpage" id="tab-sticker">
+    <div id="stickerGrid"></div>
+   </div>
+   <div class="tabpage" id="tab-audio">
+    <button class="big" id="addAudioBtn">+ Add music / audio</button>
+    <input type="file" id="audioInput" accept="audio/*" multiple hidden>
+    <button class="ghost" id="beatBtn">🥁 Add generated beat loop</button>
+    <div id="audioProps" class="props"></div>
+   </div>
+   <div class="tabpage" id="tab-filter">
+    <div id="presetGrid"></div>
+    <div class="sliders" id="adjSliders"></div>
+    <p class="note">Applies to the selected clip.</p>
+   </div>
+   <div class="tabpage" id="tab-clip">
+    <div id="clipProps" class="props"></div>
+   </div>
+  </div>
+ </section>
+
+ <section id="timelineWrap">
+  <div id="tlTools">
+   <button id="splitBtn">✂ Split</button><button id="dupBtn">⧉ Duplicate</button><button id="delBtn">🗑 Delete</button>
+   <div class="spacer"></div>
+   <button id="zoomOut">−</button><span class="mini">Timeline</span><button id="zoomIn">+</button>
+  </div>
+  <div id="timelineScroll"><div id="timeline">
+   <div id="ruler"></div>
+   <div class="track" id="trackMain"><span class="tlabel">Video</span></div>
+   <div class="track slim" id="trackText"><span class="tlabel">Text</span></div>
+   <div class="track slim" id="trackAudio"><span class="tlabel">Audio</span></div>
+   <div id="playhead"></div>
+  </div></div>
+ </section>
+</main>
+<footer><a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees →</a>
+<span class="note">Export renders in real time; format depends on your browser (MP4 where supported, else WebM). Big 4K clips may struggle on low-RAM phones.</span></footer>
+
+<div id="modal" hidden><div class="sheet">
+ <h3 id="modalTitle">Export</h3><div id="modalBody"></div>
+ <div class="row end"><button class="ghost" id="modalClose">Close</button></div>
+</div></div>
+<div id="toast" hidden></div>
+<script src="helpers.js"></script><script src="app.js"></script>
+</body></html>
