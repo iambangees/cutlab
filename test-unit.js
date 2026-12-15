@@ -21,4 +21,40 @@ ok('aspect 16:9',H.aspectSize('16:9',1080).w===1080);
 const r=H.coverRect(100,100,200,100,1);ok('coverRect',r.w===200&&r.h===200&&r.y===-50);
 ok('fadeGain',H.fadeGain(.5,4,1,1)===.5&&H.fadeGain(2,4,1,1)===1&&H.fadeGain(3.5,4,1,1)===.5);
 ok('snap',H.snapTime(1.05,[0,1,2],.15)===1&&H.snapTime(1.4,[0,1,2],.15)===1.4);
+/* v2: icon system */
+const iconNames=Object.keys(H.ICONS);
+ok('icon registry >=44 icons',iconNames.length>=44);
+const REQUIRED=['play','pause','scissors','trash','copy','undo','redo','upload','download','type','sticker','music','sliders','gauge','volume','volumeX','aspect','zoomIn','zoomOut','maximize','check','x','plus','layers','wand','transition','palette','save','folder','chevronDown','film','sparkles','keyboard','trim','audioLines'];
+ok('all required UI icons present',REQUIRED.every(n=>H.ICONS[n]));
+ok('icon() renders svg 24 grid currentColor',(()=>{const s=H.icon('play',24);return s.includes('<svg')&&s.includes('viewBox="0 0 24 24"')&&s.includes('stroke="currentColor"')&&s.includes('stroke-width="1.8"')&&s.includes('width="24"');})());
+ok('icon fallback for unknown name',H.icon('nope').includes('<svg'));
+const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+ok('no emoji inside icon markup',iconNames.every(n=>!EMOJI.test(H.ICONS[n])));
+/* v2: text styles + fonts */
+ok('text styles >=12',H.TEXT_STYLES.length>=12);
+ok('text style ids unique',new Set(H.TEXT_STYLES.map(s=>s.id)).size===H.TEXT_STYLES.length);
+ok('fonts >=6 stacks',H.FONTS.length>=6&&H.FONTS.every(f=>f.stack.includes(',')));
+ok('every style font exists',H.TEXT_STYLES.every(s=>H.FONTS.some(f=>f.id===s.font)));
+ok('gradient styles have 2 stops',H.TEXT_STYLES.filter(s=>s.gradient).every(s=>s.gradient.length===2&&s.gradient.every(c=>c[0]==='#')));
+const tx0={id:'t',text:'Hello',start:1,dur:2,x:.5,y:.5,size:56,color:'#fff',bg:false,anim:'fade',kind:'text'};
+const txN=H.applyTextStyle(tx0,'neon-glow');
+ok('applyTextStyle neon',txN.style==='neon-glow'&&txN.font==='grotesk'&&txN.anim==='fade'&&txN.color==='#a5f3fc'&&txN.text==='Hello'&&txN.start===1);
+const txP=H.applyTextStyle(tx0,'pill-label');
+ok('applyTextStyle pill sets bg',txP.bg===true&&H.textStyle('pill-label').bgColor==='#7c5cff');
+const txG=H.applyTextStyle(tx0,'gradient');
+ok('applyTextStyle gradient keeps stops',H.textStyle(txG.style).gradient[0]==='#ff4d8d'&&txG.colorCustom===false);
+ok('applyTextStyle unknown id is no-op copy',H.applyTextStyle(tx0,'nope').text==='Hello');
+ok('outline style transparent fill',H.textStyle('outline').fill==='transparent');
+/* v2: sticker shapes */
+ok('sticker shapes >=12',H.STICKER_SHAPES.length>=12);
+ok('sticker paths are path data',H.STICKER_SHAPES.every(s=>s.paths.length>=1&&s.paths.every(d=>/^M[\d.]/.test(d))));
+ok('sticker colours >=6 hex',H.STICKER_COLORS.length>=6&&H.STICKER_COLORS.every(c=>/^#[0-9a-f]{6}$/i.test(c)));
+ok('burstPath closed',H.burstPath(12,11,7.6).endsWith('Z'));
+/* v2: transitions/effects/filters */
+ok('transitions expanded',H.TRANSITIONS.length>=9&&['wipe','circle','blur','glitch','flash'].every(t=>H.TRANSITIONS.includes(t)));
+ok('transitionMix glitch p',Math.abs(H.transitionMix(2.75,3,'glitch').p-.5)<.01);
+ok('clip effects listed',H.CLIP_EFFECTS.includes('kenburns')&&H.CLIP_EFFECTS.includes('shake'));
+ok('filter presets = 10',Object.keys(H.PRESETS).length===10);
+ok('filter noir mono high contrast',H.filterString({preset:'noir',adj:{}}).includes('saturate(0.000)')&&H.filterString({preset:'noir',adj:{}}).includes('contrast(1.450)'));
+ok('textAnim bounce',H.textAnim('bounce',.2,2).dy<=0);
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

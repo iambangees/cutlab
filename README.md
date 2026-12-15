@@ -1,14 +1,24 @@
-# CutLab ✂️
+# CutLab
 
 Bangees' own CapCut-style video editor — free/open-source browser tech only, no server, no watermark.
+Live: https://iambangees.github.io/cutlab/
 
-**Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters/presets, speed, transitions (crossfade/zoom/slide), animated text + emoji stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM at 720p/1080p.
+**Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM at 720p/1080p.
+
+## v2 quality pass (2026-12-15)
+
+- **Custom SVG icon system** — hand-drawn inline set (24px grid, 1.8 stroke, rounded caps, `currentColor`) for every UI control. No emoji in the interface; emoji lives only in the sticker content picker.
+- **Text style library** — 13 one-tap presets (Bold Caption, Neon Glow, Outline, Shadow Pop, Pill Label, Gradient, Retro, Minimal, Karaoke, News Lower-third, Handwritten, 3D Block, Serif Elegant) with live mini previews, gradient/glow/outline/pill canvas rendering, and 7 font stacks (Inter, Montserrat, Bebas Neue, Playfair Display, Space Grotesk, Caveat via Google Fonts + system fallback offline).
+- **Drawn sticker library** — 14 vector shapes (star, heart, bolt, crown, burst, speech, arrow, flame, note, diamond, verified, sparkle, sun, smiley) with 8 colour variants, rendered via Path2D; emoji tab kept.
+- **Transitions** — crossfade, zoom, slide, wipe, circle, blur, glitch (RGB-split style), flash. **Clip effects** — Ken Burns zoom, shake, pulse, drift pan; 0.5× slow-mo.
+- **Filters** — 10 presets with live thumbnail previews on the selected clip + brightness/contrast/saturation/blur/vignette sliders.
+- **Polish** — keyboard shortcuts (Space, S split, D duplicate, Delete, arrows seek, Ctrl+Z/Y), tooltips, focus rings, icon toasts, empty states, boot shimmer, reduced-motion support.
 
 - Canvas compositor preview; sample project with generated gradient clips + WebAudio beat loop demos instantly.
 - Projects + media autosave in IndexedDB; undo/redo; aspect ratios 9:16 / 16:9 / 1:1 / 4:5.
 - Export mixes music + clip audio via WebAudio into the recording.
 
-**Honest limits:** export renders in real time (a 30s video takes ~30s, keep tab open); format depends on browser; large 4K clips may struggle on low-RAM phones; single main video track (text/sticker + audio tracks separate).
+**Honest limits:** export renders in real time (a 30s video takes ~30s, keep tab open); format depends on browser; large 4K clips may struggle on low-RAM phones; single main video track (text/sticker + audio tracks separate); Google Fonts need network first load, system fallbacks after.
 
-Publish: create empty public repo `cutlab`, push `main`, `git subtree push --prefix site origin gh-pages`, add hub entry.
-Tests: `node test-unit.js` (20), `node test-browser.js` (13, incl. real export).
+Publish: push `main`, `git subtree push --prefix site origin gh-pages`.
+Tests: `node test-unit.js`, `node test-browser.js` (incl. real export + no-emoji-in-chrome DOM scan).

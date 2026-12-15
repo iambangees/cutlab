@@ -9,7 +9,7 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
 (async()=>{await new Promise(r=>server.listen(0,r));const port=server.address().port;
  const browser=await puppeteer.launch({args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage();await page.setViewport({width:1280,height:900});
- const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|ERR_TUNNEL|fonts\.googleapis|fonts\.gstatic/.test(m.text()))errors.push(m.text());}); /* Google Fonts unreachable in sandbox; system fallbacks apply */
  await page.goto('http://localhost:'+port+'/',{waitUntil:'networkidle0'});
  await page.waitForFunction(()=>window.__cutlab&&window.__cutlab.project.clips.length===3,{timeout:15000});
  log('sample project loads (3 clips)',true);
@@ -33,6 +33,47 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.$eval('#textInput',i=>i.value='Test caption');
  await page.click('#addTextBtn');await sleep(300);
  log('text overlay added',await page.evaluate(()=>window.__cutlab.project.texts.some(t=>t.text==='Test caption')));
+ // v2: icon system rendered, no emoji in UI chrome (sticker content excluded)
+ const iconCount=await page.$$eval('svg.ic',n=>n.length);
+ log('svg icons rendered in chrome (>=30)',iconCount>=30,'count='+iconCount);
+ const emojiInChrome=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;const bad=[];
+  document.querySelectorAll('header, #tabs, #transport, #tlTools, footer, #tabBody, #modal').forEach(root=>{
+   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;
+   while(node=walker.nextNode()){const p=node.parentElement;
+    if(p.closest('#stickerGrid'))continue; /* emoji sticker content picker */
+    if(EMOJI.test(node.textContent))bad.push(node.textContent.trim().slice(0,40));}});
+  return bad;});
+ log('no emoji in UI chrome (DOM scan)',emojiInChrome.length===0,emojiInChrome.join(' | '));
+ // v2: text style library
+ const styleCards=await page.$$eval('#styleGrid .styleCard',n=>n.length);
+ log('text style cards >=12',styleCards>=12,'count='+styleCards);
+ await page.click('#styleGrid .styleCard[data-style="neon-glow"]');await sleep(250);
+ log('neon style applied to text',await page.evaluate(()=>window.__cutlab.project.texts.some(t=>t.text==='Test caption'&&t.style==='neon-glow'&&t.font==='grotesk')));
+ const fontBtns=await page.$$eval('#fontRow button',n=>n.length);
+ log('font choices >=6',fontBtns>=6,'count='+fontBtns);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-textstyles.png')});
+ // v2: drawn sticker shapes + colour
+ await page.click('#tabs button[data-tab="sticker"]');await sleep(200);
+ const shapeBtns=await page.$$eval('#shapeGrid button',n=>n.length);
+ log('drawn sticker shapes >=12',shapeBtns>=12,'count='+shapeBtns);
+ await page.click('#shapeGrid button[data-shape="crown"]');await sleep(250);
+ log('shape sticker added',await page.evaluate(()=>window.__cutlab.project.texts.some(t=>t.shape==='crown')));
+ await page.click('#stickerColors .swatch[data-c="#ff4d8d"]');await sleep(200);
+ log('sticker recoloured',await page.evaluate(()=>window.__cutlab.project.texts.some(t=>t.shape==='crown'&&t.color==='#ff4d8d')));
+ // v2: transitions + effects chips
+ await page.click('#tabs button[data-tab="clip"]');await sleep(200);
+ const trChips=await page.$$eval('#clipProps [data-tr]',n=>n.map(x=>x.dataset.tr));
+ log('transition chips incl wipe/glitch/flash',['wipe','circle','blur','glitch','flash'].every(t=>trChips.includes(t)),trChips.join(','));
+ await page.click('#clipProps [data-tr="glitch"]');await sleep(150);
+ await page.click('#clipProps [data-fx="kenburns"]');await sleep(150);
+ log('glitch transition + kenburns effect set',await page.evaluate(()=>window.__cutlab.project.clips.some(c=>c.transition==='glitch'&&c.effect==='kenburns')));
+ // v2: keyboard shortcut space toggles play
+ await page.evaluate(()=>{document.activeElement&&document.activeElement.blur();});
+ await page.keyboard.press('Space');await sleep(350);
+ const playingNow=await page.evaluate(()=>window.__cutlab.playing);
+ await page.keyboard.press('Space');await sleep(200);
+ log('space toggles play/pause',playingNow===true&&await page.evaluate(()=>window.__cutlab.playing)===false);
  // aspect switch
  await page.select('#aspectSel','16:9');await sleep(200);
  const dims=await page.$eval('#preview',c=>[c.width,c.height]);
@@ -40,6 +81,7 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.select('#aspectSel','9:16');await sleep(200);
  // filter preset
  await page.click('#tabs button[data-tab="filter"]');
+ log('filter presets = 10',await page.$$eval('#presetGrid .preset',n=>n.length)===10);
  await page.click('#presetGrid .preset[data-p="mono"]');await sleep(200);
  log('mono preset applied',await page.evaluate(()=>window.__cutlab.project.clips.some(c=>c.preset==='mono')));
  // export short: trim project to ~2s by deleting clips via API state? use export on full but cap: set clips dur small
