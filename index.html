@@ -1,59 +1,73 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>CutLab — video editor by Bangees</title>
-<meta name="description" content="Free browser video editor: timeline, filters, text, music, export. No install, no watermark.">
+<meta name="description" content="Free browser video editor: timeline, filters, text styles, stickers, music, export. No install, no watermark.">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b0b12">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=Montserrat:wght@700;800&family=Bebas+Neue&family=Playfair+Display:ital,wght@0,700;1,700&family=Space+Grotesk:wght@500;700&family=Caveat:wght@700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css"></head>
 <body>
+<div id="bootLoader" aria-hidden="true"><div class="shimmerCard"><div class="shimmerBar wide"></div><div class="shimmerBar"></div><div class="shimmerBar narrow"></div></div></div>
 <header>
- <div class="brand"><span class="logo">✂️</span><div><b>CutLab</b><small>by Bangees · free, no watermark</small></div></div>
+ <div class="brand"><span class="logo" data-icon="logo" data-icon-size="24"></span><div><b>CutLab</b><small>by Bangees · free, no watermark</small></div></div>
  <div class="hbtns">
-  <button id="undoBtn" title="Undo">↩</button><button id="redoBtn" title="Redo">↪</button>
-  <button id="projectsBtn">Projects</button>
-  <button id="exportBtn" class="primary">Export ⬇</button>
+  <button id="undoBtn" class="iconBtn" title="Undo (Ctrl+Z)" aria-label="Undo"><span data-icon="undo"></span></button>
+  <button id="redoBtn" class="iconBtn" title="Redo (Ctrl+Y)" aria-label="Redo"><span data-icon="redo"></span></button>
+  <button id="keysBtn" class="iconBtn" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><span data-icon="keyboard"></span></button>
+  <button id="projectsBtn" title="Your saved projects"><span data-icon="folder"></span><span class="btnLabel">Projects</span></button>
+  <button id="exportBtn" class="primary" title="Export video"><span data-icon="download"></span><span class="btnLabel">Export</span></button>
  </div>
 </header>
 <main>
  <section id="stageWrap">
   <div id="stage"><canvas id="preview" width="405" height="720"></canvas>
-   <div id="stageHint">Tap + Media to add clips, or play the sample project ▶</div></div>
+   <div id="stageHint"><span data-icon="film" data-icon-size="18"></span> Add media below, or press play on the sample project</div></div>
   <div id="transport">
-   <button id="playBtn" class="play">▶</button>
+   <button id="skipStartBtn" class="iconBtn" title="Back to start" aria-label="Back to start"><span data-icon="skipBack"></span></button>
+   <button id="playBtn" class="play" title="Play / pause (Space)" aria-label="Play"><span data-icon="play" data-icon-size="24"></span></button>
+   <button id="skipEndBtn" class="iconBtn" title="Skip to end" aria-label="Skip to end"><span data-icon="skipForward"></span></button>
    <span id="timeLabel">0:00.0 / 0:00.0</span>
    <div class="spacer"></div>
-   <label class="mini">Format
-    <select id="aspectSel"><option>9:16</option><option>16:9</option><option>1:1</option><option>4:5</option></select></label>
+   <label class="mini aspectLabel"><span data-icon="aspect" data-icon-size="18"></span>
+    <select id="aspectSel" title="Video format"><option>9:16</option><option>16:9</option><option>1:1</option><option>4:5</option></select></label>
   </div>
  </section>
 
  <section id="panel">
   <nav id="tabs">
-   <button data-tab="media" class="on">🎞️<span>Media</span></button>
-   <button data-tab="text">🔤<span>Text</span></button>
-   <button data-tab="sticker">😀<span>Stickers</span></button>
-   <button data-tab="audio">🎵<span>Audio</span></button>
-   <button data-tab="filter">🎨<span>Filters</span></button>
-   <button data-tab="clip">✂️<span>Clip</span></button>
+   <button data-tab="media" class="on" title="Media"><span data-icon="film"></span><span>Media</span></button>
+   <button data-tab="text" title="Text and styles"><span data-icon="type"></span><span>Text</span></button>
+   <button data-tab="sticker" title="Stickers"><span data-icon="sticker"></span><span>Stickers</span></button>
+   <button data-tab="audio" title="Audio"><span data-icon="music"></span><span>Audio</span></button>
+   <button data-tab="filter" title="Filters"><span data-icon="palette"></span><span>Filters</span></button>
+   <button data-tab="clip" title="Clip settings"><span data-icon="sliders"></span><span>Clip</span></button>
   </nav>
   <div id="tabBody">
    <div class="tabpage on" id="tab-media">
-    <button class="big" id="addMediaBtn">+ Add video / photo</button>
+    <button class="big" id="addMediaBtn"><span data-icon="plus"></span> Add video / photo</button>
     <input type="file" id="mediaInput" accept="video/*,image/*" multiple hidden>
-    <button class="ghost" id="sampleBtn">✨ Load sample project</button>
-    <p class="note">Files stay on your device. Projects autosave in this browser.</p>
+    <button class="ghost" id="sampleBtn"><span data-icon="sparkles"></span> Load sample project</button>
+    <p class="note"><span data-icon="lock" data-icon-size="14"></span> Files stay on your device. Projects autosave in this browser.</p>
    </div>
    <div class="tabpage" id="tab-text">
-    <div class="row"><input id="textInput" placeholder="Type your text…" value="Your text here"><button class="big sm" id="addTextBtn">+ Add</button></div>
+    <div class="row"><input id="textInput" placeholder="Type your text…" value="Your text here"><button class="big sm" id="addTextBtn"><span data-icon="plus"></span> Add</button></div>
     <div id="textProps" class="props"></div>
    </div>
    <div class="tabpage" id="tab-sticker">
-    <div id="stickerGrid"></div>
+    <div class="segmented" role="tablist">
+     <button id="stickerTabShapes" class="on"><span data-icon="star" data-icon-size="16"></span> Shapes</button>
+     <button id="stickerTabEmoji"><span data-icon="sticker" data-icon-size="16"></span> Emoji</button>
+    </div>
+    <div id="shapeGrid"></div>
+    <div id="stickerGrid" hidden></div>
+    <div id="stickerColors"></div>
+    <p class="note">Tap a sticker to add it at the playhead. Pick a colour to recolour a selected shape sticker.</p>
    </div>
    <div class="tabpage" id="tab-audio">
-    <button class="big" id="addAudioBtn">+ Add music / audio</button>
+    <button class="big" id="addAudioBtn"><span data-icon="plus"></span> Add music / audio</button>
     <input type="file" id="audioInput" accept="audio/*" multiple hidden>
-    <button class="ghost" id="beatBtn">🥁 Add generated beat loop</button>
+    <button class="ghost" id="beatBtn"><span data-icon="audioLines"></span> Add generated beat loop</button>
     <div id="audioProps" class="props"></div>
    </div>
    <div class="tabpage" id="tab-filter">
@@ -69,15 +83,19 @@
 
  <section id="timelineWrap">
   <div id="tlTools">
-   <button id="splitBtn">✂ Split</button><button id="dupBtn">⧉ Duplicate</button><button id="delBtn">🗑 Delete</button>
+   <button id="splitBtn" title="Split clip at playhead (S)"><span data-icon="scissors" data-icon-size="17"></span> Split</button>
+   <button id="dupBtn" title="Duplicate selection (D)"><span data-icon="copy" data-icon-size="17"></span> Duplicate</button>
+   <button id="delBtn" title="Delete selection (Delete)"><span data-icon="trash" data-icon-size="17"></span> Delete</button>
    <div class="spacer"></div>
-   <button id="zoomOut">−</button><span class="mini">Timeline</span><button id="zoomIn">+</button>
+   <button id="zoomOut" class="iconBtn" title="Zoom timeline out" aria-label="Zoom timeline out"><span data-icon="zoomOut"></span></button>
+   <span class="mini tlLabel"><span data-icon="layers" data-icon-size="15"></span> Timeline</span>
+   <button id="zoomIn" class="iconBtn" title="Zoom timeline in" aria-label="Zoom timeline in"><span data-icon="zoomIn"></span></button>
   </div>
   <div id="timelineScroll"><div id="timeline">
    <div id="ruler"></div>
-   <div class="track" id="trackMain"><span class="tlabel">Video</span></div>
-   <div class="track slim" id="trackText"><span class="tlabel">Text</span></div>
-   <div class="track slim" id="trackAudio"><span class="tlabel">Audio</span></div>
+   <div class="track" id="trackMain"><span class="tlabel"><span data-icon="film" data-icon-size="14"></span>Video</span></div>
+   <div class="track slim" id="trackText"><span class="tlabel"><span data-icon="type" data-icon-size="14"></span>Text</span></div>
+   <div class="track slim" id="trackAudio"><span class="tlabel"><span data-icon="music" data-icon-size="14"></span>Audio</span></div>
    <div id="playhead"></div>
   </div></div>
  </section>
@@ -87,7 +105,7 @@
 
 <div id="modal" hidden><div class="sheet">
  <h3 id="modalTitle">Export</h3><div id="modalBody"></div>
- <div class="row end"><button class="ghost" id="modalClose">Close</button></div>
+ <div class="row end"><button class="ghost" id="modalClose"><span data-icon="x" data-icon-size="16"></span> Close</button></div>
 </div></div>
 <div id="toast" hidden></div>
 <script src="helpers.js"></script><script src="app.js"></script>
