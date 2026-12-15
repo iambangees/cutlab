@@ -1,0 +1,125 @@
+# CutLab Roadmap — from good to hardcore
+
+Owner directive (2026-12-16): improve CutLab every day until it feels built by hardcore devs;
+make editing *easy*. Learn from the leaders, use what's on the web, stay honest about browser limits.
+
+Current state (v2): canvas compositor, multi-track timeline (1 video + text/sticker + audio),
+trim/split/duplicate/reorder, 10 filters, 9 transitions, clip effects, 13 text presets, drawn
+stickers, waveform music + fades, aspects, IndexedDB projects, undo/redo, realtime export
+(MediaRecorder MP4/WebM), 63 custom SVG icons, zero emoji UI.
+
+---
+
+## 1. What makes editing hard for beginners (evidence)
+
+1. **Blank timeline paralysis.** Pro tools (Premiere/DaVinci) expose hundreds of features;
+   beginners need ~15% of them. The interface intimidates before the first cut.
+2. **Finding the moment.** Scrubbing waveforms frame-by-frame to find "um", a pause, or the
+   good take is the slowest part of talking-head editing. Descript's whole pitch is deleting
+   this hunt: edit the transcript, the video follows.
+3. **Captions are mandatory but tedious.** Most social video is watched muted; manual
+   captioning is hours. Every leader (CapCut, VEED, Kapwing, Clipchamp) leads with auto-captions.
+4. **Rhythm.** Cutting on the beat / pacing shots is craft beginners can't see. CapCut Auto Cut
+   + beat markers turn rhythm into snapping points.
+5. **Design taste gap.** Fonts, colours, lower-thirds, intros: beginners produce "busy, says
+   nothing" videos. Templates (CapCut/Canva) lend taste: prebuilt pacing, text, transitions.
+6. **Audio is invisible.** Levels, noise, music ducking, silence — beginners can't see sound.
+   Waveforms, auto-ducking, noise cleanup (Clipchamp/Descript Studio Sound) make it visible/automatic.
+7. **Reframing.** One video, four aspect ratios; manual re-crop per platform is repetitive.
+   Canva resize / CapCut auto-reframe / Kapwing repurposing solve it.
+8. **Export fear.** Codecs, bitrates, "why is it blurry / huge / wrong format" — leaders hide
+   this behind presets (TikTok/Reels/YouTube) and watermark-free 1080p (Clipchamp's wedge).
+9. **Performance pain.** 4K on a weak phone, realtime export, tab must stay open. Proxies
+   (CapCut/Premiere) and faster-than-realtime encode are the fixes.
+10. **Compositing concepts.** Masks, chroma, keyframes, blend modes are powerful but abstract.
+    Leaders wrap them as one-tap: background removal, motion tracking, animation presets.
+
+## 2. How the leaders solve each (steal the pattern, not the code)
+
+| Leader | Signature ease move | CutLab translation |
+|---|---|---|
+| **CapCut** | Auto captions, Auto Cut to beat, templates, background removal, keyframes+graphs, beat markers, speed ramp | Captions (Whisper), beat snap, template projects, MediaPipe cutout, keyframe editor |
+| **Descript** | Text-based editing, filler/silence removal, Edit for Clarity, Studio Sound | Transcript panel (delete words = cut), silence/filler remover, noise gate/EQ presets |
+| **VEED / Kapwing** | Subtitles first, translation, resize/repurpose, brand kit | Caption styles + SRT export, one-tap aspect variants, brand colours/logo saved |
+| **Clipchamp** | Free 1080p no watermark, silence removal + captions free, stock | Our wedge already: free, no watermark, no account — say it louder; export presets |
+| **Canva** | Template scenes, drag-drop design language, magic resize | Scene-based template starter projects, design-first panels |
+| **Runway** | AI rotoscope/inpaint/motion brush (server GPU) | Only the browser-feasible subset: person cutout (MediaPipe), NOT generative inpaint |
+| **Premiere/DaVinci** | Proxies, scopes, colour wheels, multicam, nested sequences | Proxy preview mode, histogram, colour wheels-lite; skip multicam |
+| **OpenShot/Shotcut** | Unlimited tracks, keyframes on everything, LUTs, proxies (GPL desktop) | Overlay track, keyframes, LUT (.cube) import — concepts, own code |
+| **LosslessCut** | Stream-copy trim, silence/scene detection, instant | Scene/silence detection markers; lossless trim only via Mediabunny transmux |
+
+## 3. Resources / libraries (licence · size · browser feasibility)
+
+| Resource | Licence | Size | Verdict |
+|---|---|---|---|
+| **WebCodecs** (built-in) | — | 0 | ✅ Faster-than-realtime HW encode (Chrome/Edge 94+, Safari 16.4+ video, Firefox 130+ desktop; FF Android lacks it). Needs muxer + feature-detect + MediaRecorder fallback. |
+| **Mediabunny** | MPL-2.0 | ~17KB gz write MP4, ~70KB all | ✅ The muxer/demuxer. Tree-shakable, zero deps. Also enables frame-accurate decode + thumbnails + transmux. |
+| **ffmpeg.wasm** | MIT wrapper, core GPL (x264) | ~30MB core | ⚠️ Fallback only. CPU-only, 2GB ceiling, MT needs COOP/COEP (GitHub Pages can't set headers → single-thread). Avoid as primary. |
+| **Transformers.js + Whisper** | Apache-2.0 / MIT | tiny q8 ~39–43MB, base ~77MB, small ~249MB | ✅ Auto-captions in worker; `_timestamped` models for word timing. Cache after first download; warn on data cost (Nigerian users!). PocketMind already proved this stack on owner's phone. |
+| **MediaPipe Tasks Vision** | Apache-2.0 | runtime ~3–5MB, selfie model ~244KB | ✅ Person cutout/background blur/replace. Multiclass 16MB optional. CPU delegate lesson from SeeForMe: verify, don't trust GPU silently. |
+| **wavesurfer.js** | BSD-3 | ~50KB | ◐ Regions/timeline plugins nice; we already draw waveforms — adopt only if regions save time. |
+| **Konva / Fabric.js** | MIT | 55KB / 92KB gz | ◐ On-canvas object editing (drag/resize/rotate handles). Our canvas is custom; Konva could power overlay manipulation layer. Evaluate Day 8. |
+| **Remotion** | Source-available (free ≤3-person orgs) | large | ❌ Not open source, React/server render model. Learn from its data model only. |
+| **Beat detection** | own code | ~0 | ✅ Spectral-flux onsets + autocorrelation tempo in a worker; runs ≫realtime on Float32Array. No dependency needed. |
+| **Silence detection** | own code | ~0 | ✅ RMS threshold over decoded audio; trivial and high-impact (Descript/Clipchamp pattern). |
+| **OPFS** (built-in) | — | 0 | ✅ Stream export to disk for long videos instead of RAM blob. |
+| **Google Fonts** | OFL | per-font | ✅ Already in; add caption-favourite fonts (Archivo Black, Anton). |
+
+Browser limits to state honestly: no generative inpaint/upscale/voice-clone; Whisper small is
+slow on 4GB phones; WebCodecs codec support varies per device (always `isConfigSupported`);
+4K compositing will crawl on low-end Android; iOS Safari audio-encode gaps; storage quotas.
+
+## 4. Daily sprint plan (14 days, each shippable in one session)
+
+Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + live verify.
+
+- **Day 1 — Silence remover + filler-lite.** Detect silences (RMS), one-tap "Remove silences"
+  with threshold/gap sliders, preview cuts on timeline, apply as splits. *Descript/Clipchamp's
+  biggest beginner win, zero downloads.*
+- **Day 2 — Beat markers + snap-to-beat.** Spectral-flux onset/tempo analysis of music track,
+  markers on timeline, clip edges snap to beats, "Auto-cut to beat" splits main clip on beats.
+- **Day 3 — Export presets + quality honesty.** TikTok/Reels/Shorts/YouTube/WhatsApp presets
+  (aspect+res+bitrate), estimated file size, cover-frame picker (export JPG thumbnail).
+- **Day 4 — WebCodecs fast export (Mediabunny).** Frame-stepped render → VideoEncoder →
+  MP4 mux, progress + cancel, MediaRecorder fallback, A/B speed readout. *Kills realtime wait.*
+- **Day 5 — Auto-captions v1.** Whisper tiny/base in worker (explicit download consent + size),
+  word timestamps → caption track with our 13 text presets, karaoke highlight, SRT/VTT export.
+- **Day 6 — Transcript editing.** Caption words as editable transcript; delete words = cut
+  clip ranges; filler-word finder (um/uh/erm + Pidgin fillers) one-tap remove.
+- **Day 7 — Overlay track (PiP).** Second video/image track, drag/resize on preview, rounded
+  corners, border, blend modes. *Unlocks reaction/duet/green-screen layouts.*
+- **Day 8 — Keyframes.** Position/scale/rotation/opacity keyframes for overlays+text with
+  easing curves + graph-lite; animation presets (pop-in, slide, zoom) as keyframe bundles.
+- **Day 9 — Background removal + chroma.** MediaPipe selfie cutout (blur/replace/transparent),
+  chroma key with colour picker + spill control for green-screen clips.
+- **Day 10 — Templates.** 6 starter projects (Talking Head, Product Ad, Lyrics, Photo Story,
+  Meme, Business Promo) with placeholder slots — tap, swap media, export. *Canva/CapCut taste-lending.*
+- **Day 11 — Audio polish.** Auto-duck music under voice, loudness normalise, noise gate,
+  voice EQ presets, sound-effect mini-library (generated whoosh/pop/click via WebAudio).
+- **Day 12 — Colour.** LUT (.cube) import + 8 built-in looks, HSL sliders, histogram,
+  auto-enhance (histogram stretch), match-colour between clips (mean/std transfer).
+- **Day 13 — Speed ramp + reverse + freeze.** Curve-based speed (slow-mo sections), reverse
+  clip, freeze frame, boomerang loop. Frame interpolation explicitly out of scope.
+- **Day 14 — Hardening + delight.** Proxy preview for 4K, OPFS streaming export, project
+  export/import file, crash recovery, onboarding tour, performance budget audit.
+
+Backlog after Day 14: motion tracking (MediaPipe pose/face anchor for stickers), auto-reframe
+(face-aware crop), TTS voiceover (Kokoro from PocketMind), screen recording, multicam-lite,
+collaboration links, stock library (Pexels API needs key — owner decision), AI B-roll (server — out).
+
+## 5. Quality bar checklist (every sprint)
+
+- [ ] Custom SVG icons only, zero emoji UI (DOM-scan test stays green)
+- [ ] Options depth: presets + manual control, never one default
+- [ ] Works 360px mobile + desktop, tap targets ≥40px, no overflow
+- [ ] Unit tests for new maths + browser test for the flow + real export still works
+- [ ] Honest labels: download sizes, device limits, accuracy limits in UI
+- [ ] Reduced-motion, focus rings, tooltips, keyboard path
+- [ ] SW cache bump, commit, push, live-verify, screenshot to owner
+- [ ] No regression: sample project, undo/redo, autosave all still pass
+
+## Sources (checked 2026-12-16)
+CapCut features, Descript text-editing, VEED/Kapwing/Clipchamp/Canva comparisons, Runway AI
+tools, OpenShot/Shotcut/LosslessCut, WebCodecs support + Mediabunny (MPL-2.0, sizes),
+ffmpeg.wasm limits (~30MB, 2GB, COOP/COEP), Whisper/Transformers.js model sizes,
+MediaPipe selfie segmenter (~244KB), beat-detection algorithms, Konva/Fabric/wavesurfer/Remotion licences.
