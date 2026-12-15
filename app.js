@@ -204,7 +204,8 @@ function syncMedia(t,play){
   else if(!m.el.paused)m.el.pause();});
  project.audios.forEach(a=>{const m=mediaEls[a.id];if(!m)return;
   const local=t-a.start;
-  if(local>=0&&local<a.dur){if(Math.abs(m.el.currentTime-local)>.3)m.el.currentTime=local;
+  if(local>=0&&local<a.dur){const src=(a.offset||0)+local;
+   if(Math.abs(m.el.currentTime-src)>.3)m.el.currentTime=src;
    m.el.volume=H.clamp(a.volume*H.fadeGain(local,a.dur,a.fadeIn,a.fadeOut),0,1);
    if(play&&m.el.paused)m.el.play().catch(()=>{});if(!play)m.el.pause();}
   else if(!m.el.paused)m.el.pause();});}
@@ -247,20 +248,23 @@ function renderTimeline(){
   attachClipDrag(n,a,'audio');ta.appendChild(n);});
  render(playhead);}
 const waveCache={};
-async function drawWave(cv,a){if(waveCache[a.id]){paintWave(cv,waveCache[a.id]);return;}
+async function drawWave(cv,a){const key=a.id+':'+(a.offset||0)+':'+a.dur;
+ if(waveCache[key]){paintWave(cv,waveCache[key]);return;}
  const blob=await blobGet(a.id);if(!blob)return;
  try{const ac=new (window.AudioContext||window.webkitAudioContext)();
   const buf=await ac.decodeAudioData(await blob.arrayBuffer());const d=buf.getChannelData(0);
-  const peaks=[];const N=120,per=Math.floor(d.length/N);
-  for(let i=0;i<N;i++){let mx=0;for(let j=0;j<per;j+=40)mx=Math.max(mx,Math.abs(d[i*per+j]||0));peaks.push(mx);}
-  waveCache[a.id]=peaks;paintWave(cv,peaks);ac.close();}catch(e){}}
+  const off=Math.min(d.length,Math.floor((a.offset||0)*buf.sampleRate));
+  const len=Math.max(1,Math.min(d.length-off,Math.floor(a.dur*buf.sampleRate)));
+  const peaks=[];const N=120,per=Math.max(1,Math.floor(len/N));
+  for(let i=0;i<N;i++){let mx=0;for(let j=0;j<per;j+=40)mx=Math.max(mx,Math.abs(d[off+i*per+j]||0));peaks.push(mx);}
+  waveCache[key]=peaks;paintWave(cv,peaks);ac.close();}catch(e){}}
 function paintWave(cv,peaks){const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);c.fillStyle='rgba(255,255,255,.85)';
  const bw=cv.width/peaks.length;peaks.forEach((p,i)=>{const h=Math.max(2,p*cv.height);c.fillRect(i*bw,(cv.height-h)/2,Math.max(1,bw-1),h);});}
 function attachClipDrag(node,item,kind){
  node.addEventListener('pointerdown',e=>{
   sel={kind:kind,id:item.id};renderTimeline();renderProps();
   const handle=e.target.classList.contains('handle')?(e.target.classList.contains('l')?'left':'right'):null;
-  const startX=e.clientX,orig=JSON.parse(JSON.stringify(item));let moved=false;snapshotTaken=false;
+  const startX=e.clientX,orig=JSON.parse(JSON.stringify(item));let moved=false,snapshotTaken=false;
   function mv(ev){const dx=(ev.clientX-startX)/pxPerSec;if(Math.abs(ev.clientX-startX)>4){moved=true;if(!snapshotTaken){snapshot();snapshotTaken=true;}}
    if(kind==='clip'&&handle){const n=H.trimClip(orig,handle,dx);item.trimStart=n.trimStart;item.trimEnd=n.trimEnd;}
    else if(kind==='text'||kind==='audio'){item.start=Math.max(0,H.snapTime(orig.start+dx,[0,playhead],.12));}
@@ -275,7 +279,6 @@ function attachClipDrag(node,item,kind){
      if(myStart+dx>mid)target=i;});
     if(target!==idx){project.clips.splice(idx,1);project.clips.splice(target,0,item);}}
    refresh();save();}
-  let snapshotTaken=false;
   window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);});}
 function renderTimelineLight(node,item,kind){
  if(kind==='clip'){/* width update */node.style.width=Math.max(28,H.clipDur(item)*pxPerSec-3)+'px';}
@@ -290,15 +293,17 @@ $('#zoomOut').onclick=()=>{pxPerSec=H.clamp(pxPerSec/1.3,14,140);renderTimeline(
 
 /* ---------- editing actions ---------- */
 function selClip(){return project.clips.find(c=>c.id===sel.id);}
-$('#splitBtn').onclick=()=>{const at=H.clipAt(project.clips,playhead);if(!at)return toast('Move playhead onto a clip first');
+$('#splitBtn').onclick=async()=>{const at=H.clipAt(project.clips,playhead);if(!at)return toast('Move playhead onto a clip first');
  const parts=H.splitClip(at.clip,at.local,H.uid());if(!parts)return toast('Too close to clip edge to split');
  snapshot();project.clips.splice(at.index,1,parts[0],parts[1]);
  if(mediaEls[at.clip.id])mediaEls[parts[1].id]=mediaEls[at.clip.id];
+ const sb=await blobGet(at.clip.id);if(sb)await blobSet(parts[1].id,sb);
  sel={kind:'clip',id:parts[1].id};refresh();save();toast('Clip split','scissors');};
-$('#dupBtn').onclick=()=>{snapshot();
+$('#dupBtn').onclick=async()=>{snapshot();
  if(sel.kind==='clip'&&selClip()){const c=JSON.parse(JSON.stringify(selClip()));c.id=H.uid();c.name+=' copy';
   project.clips.splice(project.clips.indexOf(selClip())+1,0,c);
-  if(mediaEls[sel.id])mediaEls[c.id]=mediaEls[sel.id];sel.id=c.id;}
+  if(mediaEls[sel.id])mediaEls[c.id]=mediaEls[sel.id];
+  const db=await blobGet(sel.id);if(db)await blobSet(c.id,db);sel.id=c.id;}
  else if(sel.kind==='text'){const t=project.texts.find(x=>x.id===sel.id);if(t){const n=Object.assign({},t,{id:H.uid(),start:t.start+.3});project.texts.push(n);sel.id=n.id;}}
  else if(sel.kind==='audio'){const a=project.audios.find(x=>x.id===sel.id);if(a){const n=Object.assign({},a,{id:H.uid(),start:a.start+a.dur});blobGet(a.id).then(b=>b&&blobSet(n.id,b));project.audios.push(n);sel.id=n.id;}}
  refresh();save();};
@@ -463,10 +468,215 @@ function renderProps(){
   $('#apFi').oninput=e=>{au.fadeIn=+e.target.value;save();};
   $('#apFo').oninput=e=>{au.fadeOut=+e.target.value;save();};
   $('#apDur').oninput=e=>{au.dur=+e.target.value;renderTimeline();save();};}
+ renderSilencePanel();
 }
 $('#aspectSel').onchange=e=>{snapshot();project.aspect=e.target.value;applyAspect();refresh();save();};
 function applyAspect(){const s=H.aspectSize(project.aspect,720);canvas.width=s.w;canvas.height=s.h;$('#aspectSel').value=project.aspect;}
 function refresh(){applyAspect();renderTimeline();renderProps();}
+
+/* ---------- Day 1: silence remover ---------- */
+const sil={scope:'selected',preset:'balanced',thr:-40,min:.5,pad:.12,ripple:true,analysis:null,busy:false};
+const audioCache={},audioCacheOrder=[];
+async function decodeMono(id){
+ if(audioCache[id])return audioCache[id];
+ const blob=await blobGet(id);if(!blob)throw new Error('no-audio');
+ const ab=await blob.arrayBuffer();let buf=null;
+ try{const oc=new OfflineAudioContext(1,1,16000);buf=await oc.decodeAudioData(ab.slice(0));}
+ catch(e){const ac=new (window.AudioContext||window.webkitAudioContext)();
+  buf=await ac.decodeAudioData(ab.slice(0));ac.close().catch(()=>{});}
+ const n=buf.length,ch=buf.numberOfChannels;let samples;
+ if(ch===1)samples=buf.getChannelData(0);
+ else{samples=new Float32Array(n);
+  for(let c=0;c<ch;c++){const d=buf.getChannelData(c);for(let i=0;i<n;i++)samples[i]+=d[i]/ch;}}
+ const out={samples:samples,sampleRate:buf.sampleRate,duration:buf.duration};
+ audioCache[id]=out;audioCacheOrder.push(id);
+ while(audioCacheOrder.length>4)delete audioCache[audioCacheOrder.shift()];
+ return out;}
+function clipStartTime(id){let acc=0;for(const c of project.clips){if(c.id===id)return acc;acc+=H.clipDur(c);}return 0;}
+function silenceTargets(){
+ const targets=[],skipped=[];
+ const mkClip=c=>({kind:'clip',item:c,id:c.id,name:c.name,rangeStart:c.trimStart,rangeEnd:c.trimEnd,
+  tlStart:clipStartTime(c.id),speed:c.speed||1});
+ if(sil.scope==='all')project.clips.forEach(c=>c.type==='video'?targets.push(mkClip(c)):skipped.push(c));
+ else if(sel.kind==='audio'){const a=project.audios.find(x=>x.id===sel.id);
+  if(a)targets.push({kind:'audio',item:a,id:a.id,name:a.name,rangeStart:a.offset||0,
+   rangeEnd:(a.offset||0)+a.dur,tlStart:a.start,speed:1});}
+ else{const c=selClip()||project.clips[0];
+  if(c){if(c.type==='video')targets.push(mkClip(c));else skipped.push(c);}}
+ return{targets:targets,skipped:skipped};}
+function silKey(){const t=silenceTargets().targets;
+ return sil.scope+'|'+t.map(x=>x.id+':'+x.rangeStart.toFixed(3)+'-'+x.rangeEnd.toFixed(3)).join(',');}
+async function analyseSilence(){
+ const found=silenceTargets();
+ if(!found.targets.length){toast('Select a video clip or audio first','info');return;}
+ sil.busy=true;renderSilencePanel();
+ try{
+  for(const t of found.targets)t.decoded=await decodeMono(t.id);
+  sil.analysis={key:silKey(),targets:found.targets,skipped:found.skipped.length};
+  computeSilence();
+  toast(sil.analysis.totalCuts?('Found '+sil.analysis.totalCuts+' silence'+(sil.analysis.totalCuts>1?'s':'')+' — preview below'):'No silences found at these settings','waveform');
+ }catch(e){sil.analysis=null;toast('Could not read audio from that clip','alert');}
+ sil.busy=false;renderSilencePanel();}
+function computeSilence(){
+ const a=sil.analysis;if(!a)return;
+ a.totalCuts=0;a.totalRemoved=0;a.cuts=[];a.analysedDur=0;
+ for(const t of a.targets){
+  t.det=H.detectSilences(t.decoded.samples,t.decoded.sampleRate,
+   {start:t.rangeStart,end:t.rangeEnd,thresholdDb:sil.thr,minSilence:sil.min,keepGap:sil.pad});
+  a.totalCuts+=t.det.silences.length;
+  a.totalRemoved+=t.det.removed/t.speed;
+  a.analysedDur+=(t.rangeEnd-t.rangeStart)/t.speed;
+  t.det.silences.forEach(s=>a.cuts.push({name:t.name,
+   tlStart:t.tlStart+(s.start-t.rangeStart)/t.speed,
+   tlEnd:t.tlStart+(s.end-t.rangeStart)/t.speed}));
+ }
+ a.cuts.sort((x,y)=>x.tlStart-y.tlStart);}
+function drawSilWave(t){
+ const cv=$('#silWave'),label=$('#silWaveLabel');
+ if(!t||!t.det){cv.hidden=true;label.hidden=true;return;}
+ cv.hidden=false;label.hidden=false;
+ label.textContent='Waveform: '+t.name+' — pink parts will be cut. Tap to seek.';
+ const c=cv.getContext('2d'),W=cv.width,Hh=cv.height;
+ c.clearRect(0,0,W,Hh);
+ const s=t.decoded.samples,sr=t.decoded.sampleRate;
+ const a0=Math.floor(t.rangeStart*sr),a1=Math.min(s.length,Math.ceil(t.rangeEnd*sr));
+ const cols=220,bw=W/cols;
+ c.fillStyle='rgba(255,77,141,.30)';
+ t.det.silences.forEach(si=>{
+  const x=(si.start-t.rangeStart)/(t.rangeEnd-t.rangeStart)*W;
+  const w=(si.end-si.start)/(t.rangeEnd-t.rangeStart)*W;
+  c.fillRect(x,0,Math.max(2,w),Hh);});
+ for(let i=0;i<cols;i++){
+  const from=a0+Math.floor((a1-a0)*i/cols),to=a0+Math.floor((a1-a0)*(i+1)/cols);
+  let mx=0;const step=Math.max(1,Math.floor((to-from)/60));
+  for(let j=from;j<to;j+=step)mx=Math.max(mx,Math.abs(s[j]||0));
+  const inSilence=t.det.silences.some(si=>{
+   const mid=t.rangeStart+(t.rangeEnd-t.rangeStart)*(i+.5)/cols;
+   return mid>=si.start&&mid<=si.end;});
+  c.fillStyle=inSilence?'#ff8db8':'#b79cff';
+  const h=Math.max(3,mx*(Hh-14));
+  c.fillRect(i*bw+0.5,(Hh-h)/2,Math.max(1,bw-1),h);}
+ const srcNow=t.rangeStart+(playhead-t.tlStart)*t.speed;
+ if(srcNow>=t.rangeStart&&srcNow<=t.rangeEnd){
+  const x=(srcNow-t.rangeStart)/(t.rangeEnd-t.rangeStart)*W;
+  c.fillStyle='#fff';c.fillRect(x-1,0,2,Hh);}}
+function renderSilencePanel(){
+ const card=$('#silenceCard');if(!card||!project)return;
+ $('#silScopeSel').classList.toggle('on',sil.scope==='selected');
+ $('#silScopeAll').classList.toggle('on',sil.scope==='all');
+ $('#silPresets').innerHTML=H.SILENCE_PRESETS.map(p=>
+  '<button data-preset="'+p.id+'" class="'+(sil.preset===p.id?'on':'')+'" title="'+p.name+' sensitivity">'+p.name+'</button>').join('');
+ $$('#silPresets [data-preset]').forEach(b=>b.onclick=()=>{
+  const p=H.SILENCE_PRESETS.find(x=>x.id===b.dataset.preset);if(!p)return;
+  sil.preset=p.id;sil.thr=p.thresholdDb;sil.min=p.minSilence;sil.pad=p.keepGap;
+  $('#silThr').value=sil.thr;$('#silMin').value=sil.min;$('#silPad').value=sil.pad;
+  computeSilence();renderSilencePanel();});
+ $('#silThrVal').textContent=sil.thr+' dB';
+ $('#silMinVal').textContent=sil.min.toFixed(1)+'s';
+ $('#silPadVal').textContent=sil.pad.toFixed(2)+'s';
+ const found=silenceTargets(),stale=sil.analysis&&sil.analysis.key!==silKey();
+ const a=stale?null:sil.analysis;
+ const targetEl=$('#silTarget');
+ if(!found.targets.length){
+  targetEl.innerHTML=I('info',14)+'<span>'+(sil.scope==='all'
+   ?'No video clips with audio yet. Add a talking video, then analyse.'
+   :'This selection has no voice track to analyse. Select a video clip'+(project.audios.length?', or tap an audio clip on the timeline':'')+'.')+'</span>';
+ }else if(sil.scope==='all'){
+  targetEl.innerHTML=I('film',14)+'<span>'+found.targets.length+' video clip'+(found.targets.length>1?'s':'')+' will be analysed'+
+   (found.skipped.length?' ('+found.skipped.length+' photo/sample skipped)':'')+'.</span>';
+ }else{
+  const t=found.targets[0];
+  targetEl.innerHTML=I(t.kind==='audio'?'music':'film',14)+'<span>Selected '+(t.kind==='audio'?'audio':'clip')+': <b></b> · '+
+   H.fmtTime((t.rangeEnd-t.rangeStart)/t.speed)+'</span>';
+  targetEl.querySelector('b').textContent=t.name;
+ }
+ const analyseBtn=$('#silAnalyse'),applyBtn=$('#silApply');
+ analyseBtn.disabled=sil.busy||!found.targets.length;
+ analyseBtn.innerHTML=I('waveform',18)+(sil.busy?' Analysing…':(a?' Analyse again':' Analyse audio'));
+ if(a&&a.totalCuts>0){
+  const pct=a.analysedDur?Math.round(a.totalRemoved/a.analysedDur*100):0;
+  $('#silStats').innerHTML='<div class="silStatGrid">'+
+   '<div class="silStat"><b>'+a.totalCuts+'</b><span>Silences</span></div>'+
+   '<div class="silStat hot"><b>'+a.totalRemoved.toFixed(1)+'s</b><span>Time saved</span></div>'+
+   '<div class="silStat"><b>'+pct+'%</b><span>Shorter</span></div></div>';
+  const shown=a.cuts.slice(0,50);
+  $('#silCuts').innerHTML=shown.map((cut,i)=>
+   '<button class="cutRow" data-seek="'+cut.tlStart+'" title="Jump to this cut">'+I('scissors',15)+
+   '<span class="when">'+H.fmtTime(cut.tlStart)+' – '+H.fmtTime(cut.tlEnd)+'</span>'+
+   '<span class="len">−'+(cut.tlEnd-cut.tlStart).toFixed(1)+'s</span></button>').join('')+
+   (a.cuts.length>shown.length?'<p class="note">…and '+(a.cuts.length-shown.length)+' more cuts.</p>':'');
+  $$('#silCuts [data-seek]').forEach(b=>b.onclick=()=>{
+   pause();playhead=H.clamp(parseFloat(b.dataset.seek),0,total());
+   render(playhead);syncMedia(playhead,false);renderSilencePanel();});
+  applyBtn.hidden=false;applyBtn.disabled=false;
+  applyBtn.innerHTML=I('scissors',18)+' Remove '+a.totalCuts+' silence'+(a.totalCuts>1?'s':'')+' · save '+a.totalRemoved.toFixed(1)+'s';
+  drawSilWave(a.targets.find(t=>t.det.silences.length)||a.targets[0]);
+ }else{
+  $('#silStats').innerHTML=a?'<p class="note">'+I('checkCircle',14)+'<span>No pauses longer than '+sil.min.toFixed(1)+
+   's under '+sil.thr+' dB. Try the Tight preset or lower the shortest pause.</span></p>'
+   :(stale?'<p class="note">'+I('info',14)+'<span>Selection changed — analyse again to preview cuts.</span></p>':'');
+  $('#silCuts').innerHTML='';
+  applyBtn.hidden=true;
+  drawSilWave(a?a.targets[0]:null);
+ }
+ $('#silRippleRow').style.display=(found.targets.length&&found.targets[0].kind==='audio')?'none':'flex';}
+async function applySilence(){
+ const a=sil.analysis;
+ if(!a||!a.totalCuts||a.key!==silKey())return;
+ const saved=a.totalRemoved,count=a.totalCuts;
+ if(a.targets.length===1&&a.targets[0].kind==='audio'){
+  const t=a.targets[0],au=t.item,idx=project.audios.indexOf(au);
+  if(idx<0||!t.det.keeps.length)return toast('That would remove the whole audio','alert');
+  snapshot();
+  let acc=au.start;
+  const pieces=t.det.keeps.map((k,i)=>{
+   const piece=Object.assign({},au,{id:i?H.uid():au.id,offset:k.start,dur:k.end-k.start,start:acc,
+    fadeIn:i?0:au.fadeIn,fadeOut:i===t.det.keeps.length-1?au.fadeOut:0});
+   acc+=piece.dur;return piece;});
+  for(const p of pieces)if(p.id!==au.id){
+   if(mediaEls[au.id])mediaEls[p.id]=mediaEls[au.id];
+   const b=await blobGet(au.id);if(b)await blobSet(p.id,b);}
+  project.audios.splice(idx,1,...pieces);
+  sel={kind:'audio',id:pieces[0].id};
+ }else{
+  const keepsById={};
+  a.targets.forEach(t=>keepsById[t.id]=t.det.keeps);
+  const res=H.applySilenceToClips(project.clips,keepsById,H.uid);
+  if(!res.clips.length)return toast('That would remove every clip — loosen the settings','alert');
+  snapshot();
+  for(const p of res.pieces)if(p.id!==p.fromId){
+   if(mediaEls[p.fromId])mediaEls[p.id]=mediaEls[p.fromId];
+   const b=await blobGet(p.fromId);if(b)await blobSet(p.id,b);}
+  project.clips=res.clips;
+  if(sil.ripple){
+   project.texts=project.texts.map(tx=>{
+    const r=H.remapRange(res.segments,tx.start,tx.dur);
+    return r?Object.assign({},tx,{start:r.start,dur:Math.max(.2,r.dur)}):null;}).filter(Boolean);
+   project.audios=project.audios.map(au=>{
+    const r=H.remapRange(res.segments,au.start,au.dur);
+    return r?Object.assign({},au,{start:r.start,dur:r.dur,offset:(au.offset||0)+r.trimHead}):null;}).filter(Boolean);
+  }
+  playhead=H.clamp(H.mapTimelineTime(res.segments,playhead),0,total());
+  sel={kind:'clip',id:project.clips[0]&&project.clips[0].id};
+ }
+ sil.analysis=null;pause();refresh();save();
+ toast('Removed '+count+' silence'+(count>1?'s':'')+' — saved '+saved.toFixed(1)+'s. Undo restores.','scissors');}
+$('#silScopeSel').onclick=()=>{sil.scope='selected';sil.analysis=null;renderSilencePanel();};
+$('#silScopeAll').onclick=()=>{sil.scope='all';sil.analysis=null;renderSilencePanel();};
+[['#silThr','thr'],['#silMin','min'],['#silPad','pad']].forEach(([id,key])=>{
+ $(id).addEventListener('input',e=>{sil[key]=parseFloat(e.target.value);sil.preset=null;
+  computeSilence();renderSilencePanel();});});
+$('#silRipple').onchange=e=>{sil.ripple=e.target.checked;};
+$('#silAnalyse').onclick=analyseSilence;
+$('#silApply').onclick=applySilence;
+$('#silWave').addEventListener('pointerdown',e=>{
+ const a=sil.analysis;if(!a)return;
+ const t=a.targets.find(x=>x.det.silences.length)||a.targets[0];if(!t)return;
+ const rect=e.currentTarget.getBoundingClientRect();
+ const frac=H.clamp((e.clientX-rect.left)/rect.width,0,1);
+ const src=t.rangeStart+frac*(t.rangeEnd-t.rangeStart);
+ pause();playhead=H.clamp(t.tlStart+(src-t.rangeStart)/t.speed,0,total());
+ render(playhead);syncMedia(playhead,false);renderSilencePanel();});
 
 /* ---------- export ---------- */
 function pickMime(){const cands=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
@@ -561,6 +771,7 @@ document.addEventListener('keydown',e=>{
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  window.__cutlab={get project(){return project;},render,total,loadSample,
   setPlayhead:t=>{playhead=t;render(t);},get playhead(){return playhead;},
-  get playing(){return playing;},helpers:H};
+  get playing(){return playing;},helpers:H,
+  silence:{analyse:analyseSilence,apply:applySilence,state:()=>sil}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();
