@@ -5,6 +5,14 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM at 720p/1080p.
 
+## Day 1 sprint — silence remover (2026-12-16)
+
+Tools tab → **Silence remover**: analyse a selected video clip/audio or all clips (on-device RMS
+detection over decoded audio, zero downloads), Gentle/Balanced/Tight presets plus threshold /
+shortest-pause / speech-padding sliders with live recompute, waveform preview with pink cut
+regions (tap to seek), time-saved stats and a clickable cut list. Apply splits the clip and
+ripples text/music to match (toggleable); undo restores. See `ROADMAP.md` for the 14-day plan.
+
 ## v2 quality pass (2026-12-15)
 
 - **Custom SVG icon system** — hand-drawn inline set (24px grid, 1.8 stroke, rounded caps, `currentColor`) for every UI control. No emoji in the interface; emoji lives only in the sticker content picker.

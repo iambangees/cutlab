@@ -106,6 +106,10 @@ var ICONS={
  timer:'<circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v3.5l2.4 1.6M9.5 2.8h5M12 2.8v3.2"/>',
  filePlus:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19M12 12v6M9 15h6"/>',
  list:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/>',
+ tools:'<path d="M14.7 6.3a4.5 4.5 0 0 0-6 5.6L3 17.6V21h3.4l5.7-5.7a4.5 4.5 0 0 0 5.6-6l-3.2 3.2-2.6-.7-.7-2.6Z"/>',
+ waveform:'<path d="M3 12h2.5l2-6 3 12 2.5-8 1.8 4H21"/>',
+ silenceCut:'<path d="M3.5 9.5v5M7 6.5v11M10.5 9v6" stroke-width="2.2"/><path d="M14 9.5v5M17.5 6.5v11M21 9.5v5" stroke-width="2.2" opacity=".45"/><path d="m12.8 3.5-1.6 17" stroke-dasharray="2.4 2.6"/>',
+ mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
  lock:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><path d="M12 14.8v2.4"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
@@ -171,7 +175,109 @@ var STICKER_SHAPES=[
 var STICKER_COLORS=['#ffd23f','#ff4d8d','#7c5cff','#22d3ee','#34d399','#fb923c','#f8fafc','#f43f5e'];
 function stickerShape(id){for(var i=0;i<STICKER_SHAPES.length;i++)if(STICKER_SHAPES[i].id===id)return STICKER_SHAPES[i];return null;}
 
+/* ================= SILENCE DETECTION (Day 1) =================
+   RMS windows over decoded mono samples. Pure maths: unit-tested on
+   synthetic buffers, reused live in the Tools panel. Times are in the
+   same coordinate as opts.start/end (source seconds). */
+function rmsDb(rms){return 20*Math.log10(Math.max(rms,1e-7));}
+function detectSilences(samples,sampleRate,opts){
+ opts=opts||{};
+ var start=Math.max(0,opts.start||0);
+ var end=opts.end==null?samples.length/sampleRate:Math.min(opts.end,samples.length/sampleRate);
+ var thresholdDb=opts.thresholdDb==null?-40:opts.thresholdDb;
+ var minSilence=opts.minSilence==null?0.5:opts.minSilence;
+ var keepGap=opts.keepGap==null?0.12:opts.keepGap;
+ var winSec=opts.windowSec||0.02;
+ var duration=Math.max(0,end-start);
+ if(duration<winSec||!samples.length)return{silences:[],keeps:duration?[{start:start,end:end}]:[],removed:0,duration:duration};
+ var win=Math.max(1,Math.round(winSec*sampleRate));
+ var s0=Math.floor(start*sampleRate),s1=Math.min(samples.length,Math.ceil(end*sampleRate));
+ /* silent runs in window units */
+ var runs=[],runStart=-1,nWin=Math.ceil((s1-s0)/win);
+ for(var w=0;w<nWin;w++){
+  var a=s0+w*win,b=Math.min(s1,a+win),sum=0;
+  for(var i=a;i<b;i++)sum+=samples[i]*samples[i];
+  var rms=Math.sqrt(sum/Math.max(1,b-a));
+  var silent=rmsDb(rms)<thresholdDb;
+  if(silent&&runStart<0)runStart=w;
+  if(!silent&&runStart>=0){runs.push([runStart,w]);runStart=-1;}
+ }
+ if(runStart>=0)runs.push([runStart,nWin]);
+ /* runs -> candidate silences (seconds), long enough, shrunk by keepGap.
+    Edge silences trim fully: no padding kept against the clip boundary. */
+ var silences=[];
+ runs.forEach(function(r){
+  var rs=start+r[0]*winSec,re=Math.min(end,start+r[1]*winSec);
+  if(re-rs<minSilence)return;
+  var cs=rs<=start+winSec?start:rs+keepGap;
+  var ce=re>=end-winSec?end:re-keepGap;
+  if(ce-cs>=0.05)silences.push({start:cs,end:ce});
+ });
+ /* merge silences separated by a sliver of sound (<0.1s keep is unusable) */
+ var merged=[];
+ silences.forEach(function(s){
+  var last=merged[merged.length-1];
+  if(last&&s.start-last.end<0.1)last.end=s.end;else merged.push({start:s.start,end:s.end});
+ });
+ var keeps=[],cur=start;
+ merged.forEach(function(s){if(s.start>cur)keeps.push({start:cur,end:s.start});cur=Math.max(cur,s.end);});
+ if(cur<end)keeps.push({start:cur,end:end});
+ var removed=merged.reduce(function(a,s){return a+(s.end-s.start);},0);
+ return{silences:merged,keeps:keeps,removed:removed,duration:duration};
+}
+/* Apply per-clip keep ranges (source seconds) to the main track.
+   Returns new clips (first piece keeps the original id), timeline
+   segments for rippling overlays, and piece provenance for blob copies. */
+function applySilenceToClips(clips,keepsById,uidFn){
+ var out=[],segments=[],pieces=[],oldT=0,newT=0,removed=0;
+ clips.forEach(function(c){
+  var dur=clipDur(c),keeps=keepsById[c.id];
+  if(!keeps){out.push(c);segments.push({oldStart:oldT,oldEnd:oldT+dur,newStart:newT});oldT+=dur;newT+=dur;return;}
+  var keptTimeline=0;
+  keeps.forEach(function(k,ki){
+   var piece=Object.assign({},c,{trimStart:k.start,trimEnd:k.end});
+   if(ki>0)piece.id=uidFn();
+   if(ki<keeps.length-1)piece.transition='none';
+   out.push(piece);pieces.push({id:piece.id,fromId:c.id});
+   var pd=(k.end-k.start)/(c.speed||1);keptTimeline+=pd;
+   segments.push({oldStart:oldT+(k.start-c.trimStart)/(c.speed||1),
+    oldEnd:oldT+(k.end-c.trimStart)/(c.speed||1),newStart:newT});
+   newT+=pd;
+  });
+  removed+=dur-keptTimeline;oldT+=dur;
+ });
+ return{clips:out,segments:segments,pieces:pieces,removed:removed};
+}
+function mapTimelineTime(segments,t){
+ for(var i=0;i<segments.length;i++){var s=segments[i];
+  if(t<s.oldStart)return s.newStart;
+  if(t<=s.oldEnd)return s.newStart+(t-s.oldStart);}
+ if(!segments.length)return 0;
+ var last=segments[segments.length-1];
+ return last.newStart+(last.oldEnd-last.oldStart);
+}
+/* Ripple an overlay range [start,start+dur] through kept segments.
+   Returns null if fully cut; trimHead = seconds cut from its head
+   (audio source offset must advance by this). */
+function remapRange(segments,start,dur){
+ var end=start+dur,overlaps=[];
+ segments.forEach(function(s){
+  var os=Math.max(start,s.oldStart),oe=Math.min(end,s.oldEnd);
+  if(oe>os)overlaps.push({os:os,oe:oe,ns:s.newStart+(os-s.oldStart)});
+ });
+ if(!overlaps.length)return null;
+ var newDur=overlaps.reduce(function(a,o){return a+(o.oe-o.os);},0);
+ return{start:overlaps[0].ns,dur:newDur,trimHead:overlaps[0].os-start};
+}
+var SILENCE_PRESETS=[
+ {id:'gentle',name:'Gentle',thresholdDb:-48,minSilence:0.8,keepGap:0.2},
+ {id:'balanced',name:'Balanced',thresholdDb:-40,minSilence:0.5,keepGap:0.12},
+ {id:'tight',name:'Tight',thresholdDb:-32,minSilence:0.3,keepGap:0.05}
+];
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
- STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath};
+ STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
+ rmsDb:rmsDb,detectSilences:detectSilences,applySilenceToClips:applySilenceToClips,
+ mapTimelineTime:mapTimelineTime,remapRange:remapRange,SILENCE_PRESETS:SILENCE_PRESETS};
 });

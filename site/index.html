@@ -42,6 +42,7 @@
    <button data-tab="audio" title="Audio"><span data-icon="music"></span><span>Audio</span></button>
    <button data-tab="filter" title="Filters"><span data-icon="palette"></span><span>Filters</span></button>
    <button data-tab="clip" title="Clip settings"><span data-icon="sliders"></span><span>Clip</span></button>
+   <button data-tab="tools" title="Magic tools"><span data-icon="wand"></span><span>Tools</span></button>
   </nav>
   <div id="tabBody">
    <div class="tabpage on" id="tab-media">
@@ -77,6 +78,35 @@
    </div>
    <div class="tabpage" id="tab-clip">
     <div id="clipProps" class="props"></div>
+   </div>
+   <div class="tabpage" id="tab-tools">
+    <div class="toolCard" id="silenceCard">
+     <div class="toolHead"><span class="toolTile" data-icon="silenceCut" data-icon-size="22"></span>
+      <div><b>Silence remover</b><small>Cut the pauses from talking videos in one tap.</small></div></div>
+     <div class="segmented" role="group" aria-label="What to analyse">
+      <button id="silScopeSel" class="on" title="Analyse the selected clip or audio">Selected</button>
+      <button id="silScopeAll" title="Analyse every video clip on the timeline">All clips</button>
+     </div>
+     <p class="note" id="silTarget"></p>
+     <div class="chiprow" id="silPresets" role="group" aria-label="Sensitivity presets"></div>
+     <div class="props">
+      <label><span class="sliderLabel"><span>Silence threshold</span><b id="silThrVal"></b></span>
+       <input type="range" id="silThr" min="-60" max="-20" step="1" value="-40" aria-label="Silence threshold in decibels"></label>
+      <label><span class="sliderLabel"><span>Shortest pause to cut</span><b id="silMinVal"></b></span>
+       <input type="range" id="silMin" min="0.2" max="2" step="0.1" value="0.5" aria-label="Shortest pause to cut in seconds"></label>
+      <label><span class="sliderLabel"><span>Padding kept around speech</span><b id="silPadVal"></b></span>
+       <input type="range" id="silPad" min="0" max="0.4" step="0.02" value="0.12" aria-label="Padding kept around speech in seconds"></label>
+     </div>
+     <canvas id="silWave" width="640" height="120" hidden></canvas>
+     <p class="note" id="silWaveLabel" hidden></p>
+     <div id="silStats"></div>
+     <button class="big" id="silApply" hidden><span data-icon="scissors" data-icon-size="18"></span> Remove silences</button>
+     <div id="silCuts"></div>
+     <label class="row" id="silRippleRow"><input type="checkbox" id="silRipple" checked style="min-height:auto">
+      <span>Move text &amp; music to match the cuts</span></label>
+     <button class="big" id="silAnalyse"><span data-icon="waveform" data-icon-size="18"></span> Analyse audio</button>
+     <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Analysis runs on your device from the clip's own audio. Very quiet speech can look like silence — raise padding or lower the threshold if words get clipped. Undo restores everything.</span></p>
+    </div>
    </div>
   </div>
  </section>

@@ -76,6 +76,10 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
 - **Day 1 — Silence remover + filler-lite.** Detect silences (RMS), one-tap "Remove silences"
   with threshold/gap sliders, preview cuts on timeline, apply as splits. *Descript/Clipchamp's
   biggest beginner win, zero downloads.*
+  ✅ **Done 2026-12-16.** Tools tab: selected clip/audio or all clips, Gentle/Balanced/Tight
+  presets + threshold/min-pause/padding sliders (live recompute), waveform with pink cut
+  regions (tap to seek), stats + clickable cut list, ripple text/music to match, undo restores.
+  Filler-word removal needs a transcript — lands with Day 6 as planned.
 - **Day 2 — Beat markers + snap-to-beat.** Spectral-flux onset/tempo analysis of music track,
   markers on timeline, clip edges snap to beats, "Auto-cut to beat" splits main clip on beats.
 - **Day 3 — Export presets + quality honesty.** TikTok/Reels/Shorts/YouTube/WhatsApp presets

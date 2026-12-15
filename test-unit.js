@@ -57,4 +57,55 @@ ok('clip effects listed',H.CLIP_EFFECTS.includes('kenburns')&&H.CLIP_EFFECTS.inc
 ok('filter presets = 10',Object.keys(H.PRESETS).length===10);
 ok('filter noir mono high contrast',H.filterString({preset:'noir',adj:{}}).includes('saturate(0.000)')&&H.filterString({preset:'noir',adj:{}}).includes('contrast(1.450)'));
 ok('textAnim bounce',H.textAnim('bounce',.2,2).dy<=0);
+/* Day 1: silence detection */
+function synth(parts,sr){sr=sr||16000;const total=parts.reduce((a,p)=>a+p[0],0);
+ const buf=new Float32Array(Math.round(total*sr));let t=0;
+ for(const[dur,amp]of parts){const n=Math.round(dur*sr);
+  for(let i=0;i<n;i++)buf[Math.round(t*sr)+i]=amp*Math.sin(2*Math.PI*220*(t+i/sr));
+  t+=dur;}
+ return buf;}
+/* 2s voice, 1.5s silence, 2s voice, 1s silence, 0.5s voice = 7s */
+const voice=synth([[2,.5],[1.5,0],[2,.5],[1,0],[.5,.5]]);
+const det=H.detectSilences(voice,16000,{thresholdDb:-40,minSilence:.5,keepGap:.12});
+ok('detect finds 2 silences',det.silences.length===2,JSON.stringify(det.silences));
+ok('silence 1 bounds shrunk by keepGap',Math.abs(det.silences[0].start-2.12)<.04&&Math.abs(det.silences[0].end-3.38)<.04);
+ok('silence 2 bounds',Math.abs(det.silences[1].start-5.62)<.04&&Math.abs(det.silences[1].end-6.38)<.04);
+ok('removed total ~2.02s',Math.abs(det.removed-2.02)<.08,'removed='+det.removed);
+ok('keeps complement = 3 pieces',det.keeps.length===3&&Math.abs(det.keeps.reduce((a,k)=>a+k.end-k.start,0)-(7-det.removed))<.01);
+ok('minSilence filters short pause',H.detectSilences(synth([[1,.5],[.3,0],[1,.5]]),16000,{minSilence:.5}).silences.length===0);
+ok('minSilence .2 catches short pause',H.detectSilences(synth([[1,.5],[.3,0],[1,.5]]),16000,{minSilence:.2,keepGap:.05}).silences.length===1);
+ok('edge silence trims fully (no leading pad)',(()=>{const d=H.detectSilences(synth([[1,0],[2,.5],[1,0]]),16000,{keepGap:.12});
+ return d.silences.length===2&&d.silences[0].start===0&&Math.abs(d.silences[1].end-4)<.04;})());
+ok('quiet room tone below threshold counts silent',H.detectSilences(synth([[1,.5],[1,.002],[1,.5]]),16000,{thresholdDb:-40,minSilence:.5}).silences.length===1);
+ok('louder threshold treats quiet speech as silence',H.detectSilences(synth([[1,.5],[1,.02],[1,.5]]),16000,{thresholdDb:-30,minSilence:.5}).silences.length===1);
+ok('gentle threshold keeps quiet speech',H.detectSilences(synth([[1,.5],[1,.02],[1,.5]]),16000,{thresholdDb:-48,minSilence:.5}).silences.length===0);
+ok('all silence -> no keeps',(()=>{const d=H.detectSilences(synth([[3,0]]),16000,{});return d.keeps.length===0&&Math.abs(d.removed-3)<.05;})());
+ok('no silence -> one keep',(()=>{const d=H.detectSilences(synth([[3,.5]]),16000,{});return d.silences.length===0&&d.keeps.length===1;})());
+ok('range start/end respected',(()=>{const d=H.detectSilences(voice,16000,{start:1,end:6,keepGap:0,minSilence:.5});
+ return d.silences.length===2&&Math.abs(d.duration-5)<.01;})());
+ok('rmsDb',Math.abs(H.rmsDb(1))<.001&&Math.abs(H.rmsDb(.1)+20)<.01&&H.rmsDb(0)<-100);
+ok('silence presets = 3 ordered tightness',H.SILENCE_PRESETS.length===3&&H.SILENCE_PRESETS[0].thresholdDb<H.SILENCE_PRESETS[2].thresholdDb);
+/* apply to clips + ripple maths */
+let uidN=0;const uidFn=()=>'new'+(++uidN);
+const mainClips=[{id:'v1',type:'video',name:'Talk',duration:7,trimStart:0,trimEnd:7,speed:1,transition:'crossfade'},
+ {id:'v2',type:'sample',name:'Outro',duration:3,trimStart:0,trimEnd:3,speed:1,transition:'none'}];
+const applied=H.applySilenceToClips(mainClips,{v1:det.keeps},uidFn);
+ok('apply splits clip into pieces + outro',applied.clips.length===4);
+ok('first piece keeps original id',applied.clips[0].id==='v1'&&applied.clips[1].id!== 'v1');
+ok('intermediate pieces transition none, last keeps original',
+ applied.clips[0].transition==='none'&&applied.clips[1].transition==='none'&&applied.clips[2].transition==='crossfade');
+ok('applied removed matches detection',Math.abs(applied.removed-det.removed)<.01);
+ok('new total duration',Math.abs(H.totalDur(applied.clips)-(10-det.removed))<.02);
+ok('pieces provenance for blob copy',applied.pieces.length===3&&applied.pieces.every(p=>p.fromId==='v1'));
+ok('mapTime inside keep',Math.abs(H.mapTimelineTime(applied.segments,1)-1)<.01);
+ok('mapTime inside cut jumps to next keep',Math.abs(H.mapTimelineTime(applied.segments,2.8)-2.12)<.04);
+ok('mapTime after cuts shifted',Math.abs(H.mapTimelineTime(applied.segments,8)-(8-det.removed))<.04);
+const rr=H.remapRange(applied.segments,6,2); /* text 6-8 spans second cut end + outro */
+ok('remapRange spans cut compresses',rr&&Math.abs(rr.dur-(2-(6.38-6)))<.06&&Math.abs(rr.trimHead-(6.38-6))<.06,JSON.stringify(rr));
+const rr2=H.remapRange(applied.segments,2.5,2); /* starts inside first silence */
+ok('remapRange head trim reported',rr2&&Math.abs(rr2.trimHead-(3.38-2.5))<.06&&Math.abs(rr2.start-2.12)<.04);
+ok('remapRange fully cut -> null',H.remapRange(applied.segments,2.4,.8)===null);
+ok('speed-aware apply',(()=>{const c=[{id:'s',type:'video',duration:7,trimStart:0,trimEnd:7,speed:2,transition:'none'}];
+ const a=H.applySilenceToClips(c,{s:det.keeps},uidFn);
+ return Math.abs(H.totalDur(a.clips)-(7-det.removed)/2)<.02&&Math.abs(a.removed-det.removed/2)<.02;})());
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

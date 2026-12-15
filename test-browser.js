@@ -84,6 +84,58 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('filter presets = 10',await page.$$eval('#presetGrid .preset',n=>n.length)===10);
  await page.click('#presetGrid .preset[data-p="mono"]');await sleep(200);
  log('mono preset applied',await page.evaluate(()=>window.__cutlab.project.clips.some(c=>c.preset==='mono')));
+ // Day 1: silence remover on a synthetic talking clip (2s voice,1.5s silence,2s voice,1s silence,.5s voice)
+ const os=require('os'),{execSync}=require('child_process');
+ const wavPath=path.join(os.tmpdir(),'cutlab-talk.wav'),mp4Path=path.join(os.tmpdir(),'cutlab-talk.mp4');
+ {const sr=44100,parts=[[2,.5],[1.5,0],[2,.5],[1,0],[.5,.5]];
+  const total=parts.reduce((a,p)=>a+p[0],0),n=Math.round(total*sr);
+  const buf=Buffer.alloc(44+n*2);buf.write('RIFF',0);buf.writeUInt32LE(36+n*2,4);buf.write('WAVEfmt ',8);
+  buf.writeUInt32LE(16,16);buf.writeUInt16LE(1,20);buf.writeUInt16LE(1,22);buf.writeUInt32LE(sr,24);
+  buf.writeUInt32LE(sr*2,28);buf.writeUInt16LE(2,32);buf.writeUInt16LE(16,34);buf.write('data',36);
+  buf.writeUInt32LE(n*2,40);let t=0;
+  for(const[dur,amp]of parts){const m=Math.round(dur*sr);
+   for(let i=0;i<m;i++)buf.writeInt16LE(Math.round(amp*Math.sin(2*Math.PI*220*(t+i/sr))*32767),44+(Math.round(t*sr)+i)*2);
+   t+=dur;}
+  fs.writeFileSync(wavPath,buf);
+  execSync('ffmpeg -y -f lavfi -i color=c=purple:s=270x480:r=30:d=7 -i '+wavPath+
+   ' -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest '+mp4Path,{stdio:'pipe'});}
+ await page.click('#tabs button[data-tab="media"]');await sleep(200);
+ const clipsBefore=await page.evaluate(()=>window.__cutlab.project.clips.length);
+ const mediaInput=await page.$('#mediaInput');await mediaInput.uploadFile(mp4Path);
+ await page.waitForFunction(n=>window.__cutlab.project.clips.length===n+1&&
+  window.__cutlab.project.clips[n].duration>6.5,{timeout:15000},clipsBefore);
+ log('synthetic talking clip imported',true);
+ const totalBefore=await page.evaluate(()=>window.__cutlab.total());
+ await page.evaluate(()=>{const els=document.querySelectorAll('#trackMain .tclip');
+  const n=els[els.length-1];n.scrollIntoView({inline:'center'});
+  n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:600,clientY:600}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:600,clientY:600}));});
+ await sleep(300);
+ await page.evaluate(()=>{window.scrollTo(0,0);document.querySelector('#tabs button[data-tab="tools"]').click();});
+ await sleep(300);
+ log('tools tab + silence card visible',await page.$eval('#silenceCard',e=>!!e.offsetParent));
+ await page.evaluate(()=>document.getElementById('silAnalyse').click());
+ await page.waitForFunction(()=>/Silences/.test(document.getElementById('silStats').textContent),{timeout:20000});
+ const silStats=await page.$eval('#silStats',e=>e.textContent.replace(/\s+/g,' '));
+ log('analysis finds 2 silences, saves ~2.0s',/^2Silences2\.0sTimesaved/.test(silStats.replace(/ /g,'')),silStats);
+ log('cut list rows = 2',await page.$$eval('#silCuts .cutRow',n=>n.length)===2);
+ log('waveform shown',await page.$eval('#silWave',e=>!e.hidden));
+ await page.evaluate(()=>document.querySelector('#silPresets [data-preset="tight"]').click());await sleep(250);
+ const tightStats=await page.$eval('#silStats',e=>e.textContent.replace(/\s+/g,' '));
+ log('tight preset saves more',/2\.3sTimesaved/.test(tightStats.replace(/ /g,'')),tightStats);
+ await page.evaluate(()=>document.querySelector('#silPresets [data-preset="balanced"]').click());await sleep(250);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-silence.png')});
+ await page.evaluate(()=>document.getElementById('silApply').click());await sleep(600);
+ const afterApply=await page.evaluate(()=>({clips:window.__cutlab.project.clips.length,total:window.__cutlab.total()}));
+ log('apply splits clip, total drops ~2.0s',
+  afterApply.clips===clipsBefore+3&&Math.abs((totalBefore-afterApply.total)-2.02)<.25,
+  JSON.stringify({totalBefore,afterApply}));
+ await page.click('#undoBtn');await sleep(400);
+ const afterUndo=await page.evaluate(()=>({clips:window.__cutlab.project.clips.length,total:window.__cutlab.total()}));
+ log('undo restores pre-cut timeline',
+  afterUndo.clips===clipsBefore+1&&Math.abs(afterUndo.total-totalBefore)<.05,JSON.stringify(afterUndo));
+ await page.click('#redoBtn');await sleep(400);
+ log('redo reapplies cuts',await page.evaluate(()=>window.__cutlab.project.clips.length)===clipsBefore+3);
  // export short: trim project to ~2s by deleting clips via API state? use export on full but cap: set clips dur small
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.audios[0].dur=2;});
  await page.click('#exportBtn');await sleep(400);
@@ -98,6 +150,11 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no horizontal overflow 360px',!overflow);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-mobile.png')});
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="tools"]').click();
+  document.getElementById('silenceCard').scrollIntoView();});await sleep(400);
+ const overflow2=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with tools tab',!overflow2);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-silence-mobile.png')});
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;
