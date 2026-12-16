@@ -246,6 +246,12 @@ function renderTimeline(){
   n.style.left=(a.start*pxPerSec)+'px';n.style.width=Math.max(28,a.dur*pxPerSec-3)+'px';
   n.querySelector('.cap').textContent=a.name;drawWave(n.querySelector('canvas'),a);
   attachClipDrag(n,a,'audio');ta.appendChild(n);});
+ const tl=$('#timeline');tl.querySelectorAll('.beatMarker').forEach(n=>n.remove());
+ if(project.beats&&project.beats.show!==false){
+  const marks=activeBeatTimes().slice(0,600);
+  for(const m of marks){const d=document.createElement('div');
+   d.className='beatMarker'+(m.down?' down':'');
+   d.style.left=(56+m.t*pxPerSec)+'px';tl.appendChild(d);}}
  render(playhead);}
 const waveCache={};
 async function drawWave(cv,a){const key=a.id+':'+(a.offset||0)+':'+a.dur;
@@ -265,9 +271,15 @@ function attachClipDrag(node,item,kind){
   sel={kind:kind,id:item.id};renderTimeline();renderProps();
   const handle=e.target.classList.contains('handle')?(e.target.classList.contains('l')?'left':'right'):null;
   const startX=e.clientX,orig=JSON.parse(JSON.stringify(item));let moved=false,snapshotTaken=false;
-  function mv(ev){const dx=(ev.clientX-startX)/pxPerSec;if(Math.abs(ev.clientX-startX)>4){moved=true;if(!snapshotTaken){snapshot();snapshotTaken=true;}}
+  const clipStartTl=kind==='clip'?clipStartTime(item.id):0;
+  function mv(ev){let dx=(ev.clientX-startX)/pxPerSec;if(Math.abs(ev.clientX-startX)>4){moved=true;if(!snapshotTaken){snapshot();snapshotTaken=true;}}
+   if(kind==='clip'&&handle==='right'&&beatSnapOn()){
+    const desiredEnd=clipStartTl+H.clipDur(orig)+dx;
+    dx+=H.snapTime(desiredEnd,beatTimeList(),14/pxPerSec)-desiredEnd;}
    if(kind==='clip'&&handle){const n=H.trimClip(orig,handle,dx);item.trimStart=n.trimStart;item.trimEnd=n.trimEnd;}
-   else if(kind==='text'||kind==='audio'){item.start=Math.max(0,H.snapTime(orig.start+dx,[0,playhead],.12));}
+   else if(kind==='text'||kind==='audio'){
+    const pts=[0,playhead].concat(beatSnapOn()?beatTimeList():[]);
+    item.start=Math.max(0,H.snapTime(orig.start+dx,pts,Math.max(.12,14/pxPerSec)));}
    else if(kind==='clip'&&moved){node.style.transform='translateX('+(ev.clientX-startX)+'px)';node.style.zIndex=6;}
    renderTimelineLight(node,item,kind);render(playhead);}
   function up(ev){window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);
@@ -285,7 +297,9 @@ function renderTimelineLight(node,item,kind){
  else node.style.left=(item.start*pxPerSec)+'px';}
 $('#ruler').addEventListener('pointerdown',e=>{pause();
  const rect=$('#timeline').getBoundingClientRect();
- const seek=ev=>{playhead=H.clamp((ev.clientX-rect.left-56)/pxPerSec,0,total());render(playhead);syncMedia(playhead,false);};
+ const seek=ev=>{let t=H.clamp((ev.clientX-rect.left-56)/pxPerSec,0,total());
+  if(beatSnapOn())t=H.snapTime(t,beatTimeList(),10/pxPerSec);
+  playhead=t;render(playhead);syncMedia(playhead,false);};
  seek(e);const mv=ev=>seek(ev);const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);};
  window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);});
 $('#zoomIn').onclick=()=>{pxPerSec=H.clamp(pxPerSec*1.3,14,140);renderTimeline();};
@@ -469,6 +483,7 @@ function renderProps(){
   $('#apFo').oninput=e=>{au.fadeOut=+e.target.value;save();};
   $('#apDur').oninput=e=>{au.dur=+e.target.value;renderTimeline();save();};}
  renderSilencePanel();
+ renderBeatPanel();
 }
 $('#aspectSel').onchange=e=>{snapshot();project.aspect=e.target.value;applyAspect();refresh();save();};
 function applyAspect(){const s=H.aspectSize(project.aspect,720);canvas.width=s.w;canvas.height=s.h;$('#aspectSel').value=project.aspect;}
@@ -678,6 +693,167 @@ $('#silWave').addEventListener('pointerdown',e=>{
  pause();playhead=H.clamp(t.tlStart+(src-t.rangeStart)/t.speed,0,total());
  render(playhead);syncMedia(playhead,false);renderSilencePanel();});
 
+/* ---------- Day 2: beat markers + snap + auto-cut ---------- */
+const beatUI={busy:false,scope:'all',minPiece:.5,keepTr:false,taps:[],decoded:null,decodedId:null};
+function beatAudio(){
+ if(project.beats){const a=project.audios.find(x=>x.id===project.beats.audioId);if(a)return a;}
+ if(sel.kind==='audio'){const a=project.audios.find(x=>x.id===sel.id);if(a)return a;}
+ return project.audios[0]||null;}
+/* Timeline beat times: stored source beats follow their audio clip. */
+function activeBeatTimes(){
+ const b=project&&project.beats;if(!b||!b.beats||!b.beats.length)return[];
+ const a=project.audios.find(x=>x.id===b.audioId);if(!a)return[];
+ const off=a.offset||0;
+ return H.selectBeatTimes(b.beats,b.division||1,(b.nudgeMs||0)/1000)
+  .map(m=>({t:a.start+(m.t-off),down:m.down,index:m.index}))
+  .filter(m=>m.t>=a.start-0.001&&m.t<=a.start+a.dur+0.001&&m.t>=0);}
+function beatTimeList(){return activeBeatTimes().map(m=>m.t);}
+function beatSnapOn(){return !!(project&&project.beats&&project.beats.snap!==false&&activeBeatTimes().length);}
+async function analyseBeats(){
+ const a=beatAudio();
+ if(!a){toast('Add music first — Audio tab, or the generated beat loop','info');return;}
+ beatUI.busy=true;renderBeatPanel();
+ try{
+  const dec=await decodeMono(a.id);
+  beatUI.decoded=dec;beatUI.decodedId=a.id;
+  const off=a.offset||0;
+  const det=H.detectBeats(dec.samples,dec.sampleRate,{start:off,end:off+a.dur});
+  if(!det.beats.length||det.bpm<40){
+   toast('No steady beat found in that track — try tap tempo after adding markers manually','alert');
+   beatUI.busy=false;renderBeatPanel();return;}
+  snapshot();
+  project.beats={audioId:a.id,beats:det.beats,bpm:det.bpm,confidence:det.confidence,
+   detectedBeats:det.beats,detectedBpm:det.bpm,division:1,nudgeMs:0,show:true,snap:true,manual:false};
+  beatUI.taps=[];
+  toast('Beat found: '+Math.round(det.bpm)+' BPM, '+det.beats.length+' markers on the timeline','metronome');
+  refresh();save();
+ }catch(e){toast('Could not read audio from that track','alert');}
+ beatUI.busy=false;renderBeatPanel();}
+function setBeatBpm(bpm,manual){
+ const b=project.beats,a=beatAudio();if(!b||!a)return;
+ bpm=H.clamp(bpm,40,220);
+ const off=a.offset||0,anchor=b.beats.length?b.beats[0]:off;
+ b.beats=H.gridBeats(anchor,60/bpm,off,off+a.dur);
+ b.bpm=bpm;b.manual=!!manual;
+ renderTimeline();renderBeatPanel();save();}
+function drawBeatWave(){
+ const cv=$('#beatWave'),label=$('#beatWaveLabel'),b=project.beats,a=beatAudio();
+ if(!b||!a||!beatUI.decoded||beatUI.decodedId!==a.id){cv.hidden=true;label.hidden=true;return;}
+ cv.hidden=false;label.hidden=false;
+ label.textContent='Waveform: '+a.name+' — amber ticks are beats, tall ticks are bar starts. Tap to seek.';
+ const c=cv.getContext('2d'),W=cv.width,Hh=cv.height;
+ c.clearRect(0,0,W,Hh);
+ const s=beatUI.decoded.samples,sr=beatUI.decoded.sampleRate;
+ const off=a.offset||0,a0=Math.floor(off*sr),a1=Math.min(s.length,Math.ceil((off+a.dur)*sr));
+ const cols=220,bw=W/cols;
+ for(let i=0;i<cols;i++){
+  const from=a0+Math.floor((a1-a0)*i/cols),to=a0+Math.floor((a1-a0)*(i+1)/cols);
+  let mx=0;const step=Math.max(1,Math.floor((to-from)/60));
+  for(let j=from;j<to;j+=step)mx=Math.max(mx,Math.abs(s[j]||0));
+  c.fillStyle='#8fd8b2';const h=Math.max(3,mx*(Hh-14));
+  c.fillRect(i*bw+0.5,(Hh-h)/2,Math.max(1,bw-1),h);}
+ H.selectBeatTimes(b.beats,b.division||1,(b.nudgeMs||0)/1000).forEach(m=>{
+  const x=(m.t-off)/a.dur*W;if(x<0||x>W)return;
+  c.fillStyle=m.down?'#fbbf24':'rgba(251,191,36,.55)';
+  c.fillRect(x-(m.down?1.5:0.75),0,m.down?3:1.5,m.down?Hh:Hh*0.55);});
+ const srcNow=off+(playhead-a.start);
+ if(srcNow>=off&&srcNow<=off+a.dur){
+  c.fillStyle='#fff';c.fillRect((srcNow-off)/a.dur*W-1,0,2,Hh);}}
+function renderBeatPanel(){
+ const card=$('#beatCard');if(!card||!project)return;
+ const a=beatAudio(),b=project.beats;
+ const hasBeats=!!(b&&b.beats&&b.beats.length&&project.audios.some(x=>x.id===b.audioId));
+ const targetEl=$('#beatTarget');
+ if(!a)targetEl.innerHTML=I('info',14)+'<span>No music yet. Add a track in the Audio tab — or tap “Add generated beat loop” there — then find its beat.</span>';
+ else{
+  targetEl.innerHTML=I('music',14)+'<span>Music: <b></b> · '+H.fmtTime(a.dur)+
+   (sel.kind==='audio'&&sel.id===a.id?' (selected)':'')+'</span>';
+  targetEl.querySelector('b').textContent=a.name;}
+ const analyseBtn=$('#beatAnalyse');
+ analyseBtn.disabled=beatUI.busy||!a;
+ analyseBtn.innerHTML=I('metronome',18)+(beatUI.busy?' Listening…':(hasBeats?' Find beat again':' Find the beat'));
+ $('#beatControls').hidden=!hasBeats;
+ if(!hasBeats){$('#beatStats').innerHTML='';drawBeatWave();return;}
+ const marks=activeBeatTimes();
+ const conf=b.manual?'Manual tempo':(b.confidence>=0.55?'Strong beat':b.confidence>=0.3?'Likely beat':'Weak beat — check it');
+ $('#beatStats').innerHTML='<div class="silStatGrid">'+
+  '<div class="silStat hot"><b>'+Math.round(b.bpm)+'</b><span>BPM</span></div>'+
+  '<div class="silStat"><b>'+marks.length+'</b><span>Markers</span></div>'+
+  '<div class="silStat"><b style="font-size:13px;padding-top:4px">'+conf+'</b><span>Confidence</span></div></div>';
+ $$('#beatDivision [data-div]').forEach(btn=>{
+  btn.classList.toggle('on',+(btn.dataset.div)===(b.division||1));
+  btn.onclick=()=>{b.division=+btn.dataset.div;renderTimeline();renderBeatPanel();save();};});
+ const bpmSlider=$('#beatBpm');
+ if(document.activeElement!==bpmSlider)bpmSlider.value=Math.round(H.clamp(b.bpm,60,180));
+ $('#beatBpmVal').textContent=Math.round(b.bpm)+' BPM'+(b.manual?' (manual)':'');
+ const nudge=$('#beatNudge');
+ if(document.activeElement!==nudge)nudge.value=b.nudgeMs||0;
+ $('#beatNudgeVal').textContent=((b.nudgeMs||0)>0?'+':'')+(b.nudgeMs||0)+' ms';
+ $('#beatShow').checked=b.show!==false;
+ $('#beatSnap').checked=b.snap!==false;
+ $('#beatScopeAll').classList.toggle('on',beatUI.scope==='all');
+ $('#beatScopeSel').classList.toggle('on',beatUI.scope==='selected');
+ $$('#beatMinPiece [data-min]').forEach(btn=>{
+  btn.classList.toggle('on',parseFloat(btn.dataset.min)===beatUI.minPiece);
+  btn.onclick=()=>{beatUI.minPiece=parseFloat(btn.dataset.min);renderBeatPanel();};});
+ $('#beatKeepTr').checked=beatUI.keepTr;
+ const dry=H.splitClipsAtTimes(project.clips,beatTimeList(),H.uid,
+  {minPiece:beatUI.minPiece,onlyId:beatUI.scope==='selected'?(selClip()||{}).id:null,
+   keepTransition:beatUI.keepTr});
+ const cutBtn=$('#beatAutoCut');
+ cutBtn.disabled=!dry.cuts;
+ cutBtn.innerHTML=I('scissors',18)+(dry.cuts
+  ?' Auto-cut: '+dry.cuts+' cut'+(dry.cuts>1?'s':'')+' on the beat'
+  :' No beats fall inside '+(beatUI.scope==='selected'?'the selected clip':'your clips'));
+ drawBeatWave();}
+async function applyAutoCut(){
+ const times=beatTimeList();if(!times.length)return;
+ const res=H.splitClipsAtTimes(project.clips,times,H.uid,
+  {minPiece:beatUI.minPiece,onlyId:beatUI.scope==='selected'?(selClip()||{}).id:null,
+   keepTransition:beatUI.keepTr});
+ if(!res.cuts){toast('No beats fall inside the clips at this spacing','info');return;}
+ snapshot();
+ for(const p of res.pieces)if(p.id!==p.fromId){
+  if(mediaEls[p.fromId])mediaEls[p.id]=mediaEls[p.fromId];
+  const blob=await blobGet(p.fromId);if(blob)await blobSet(p.id,blob);}
+ project.clips=res.clips;
+ sel={kind:'clip',id:project.clips[0]&&project.clips[0].id};
+ refresh();save();
+ toast('Auto-cut done: '+res.cuts+' cut'+(res.cuts>1?'s':'')+' on the beat. Undo restores.','scissors');}
+$('#beatAnalyse').onclick=analyseBeats;
+$('#beatBpm').addEventListener('input',e=>setBeatBpm(parseFloat(e.target.value),true));
+$('#beatNudge').addEventListener('input',e=>{
+ if(!project.beats)return;project.beats.nudgeMs=parseFloat(e.target.value);
+ renderTimeline();renderBeatPanel();save();});
+$('#beatTap').onclick=()=>{
+ const now=performance.now();
+ if(beatUI.taps.length&&now-beatUI.taps[beatUI.taps.length-1]>2200)beatUI.taps=[];
+ beatUI.taps.push(now);if(beatUI.taps.length>9)beatUI.taps.shift();
+ const bpm=H.tapTempoBpm(beatUI.taps);
+ if(bpm){setBeatBpm(bpm,true);
+  $('#beatTap').innerHTML=I('timer',16)+' Tap tempo · '+Math.round(bpm)+' BPM ('+beatUI.taps.length+' taps)';}
+ else $('#beatTap').innerHTML=I('timer',16)+' Keep tapping… ('+beatUI.taps.length+')';};
+$('#beatReset').onclick=()=>{
+ const b=project.beats;if(!b||!b.detectedBeats)return;
+ b.beats=b.detectedBeats;b.bpm=b.detectedBpm;b.manual=false;b.nudgeMs=0;beatUI.taps=[];
+ $('#beatTap').innerHTML=I('timer',16)+' Tap tempo';
+ renderTimeline();renderBeatPanel();save();toast('Back to the detected beat','metronome');};
+$('#beatShow').onchange=e=>{if(project.beats){project.beats.show=e.target.checked;renderTimeline();save();}};
+$('#beatSnap').onchange=e=>{if(project.beats){project.beats.snap=e.target.checked;save();
+ toast(e.target.checked?'Snap to beats on':'Snap to beats off','magnet');}};
+$('#beatScopeAll').onclick=()=>{beatUI.scope='all';renderBeatPanel();};
+$('#beatScopeSel').onclick=()=>{beatUI.scope='selected';renderBeatPanel();};
+$('#beatKeepTr').onchange=e=>{beatUI.keepTr=e.target.checked;renderBeatPanel();};
+$('#beatAutoCut').onclick=applyAutoCut;
+$('#beatClear').onclick=()=>{if(!project.beats)return;snapshot();delete project.beats;
+ beatUI.taps=[];refresh();save();toast('Beat markers removed','trash');};
+$('#beatWave').addEventListener('pointerdown',e=>{
+ const a=beatAudio();if(!a)return;
+ const rect=e.currentTarget.getBoundingClientRect();
+ const frac=H.clamp((e.clientX-rect.left)/rect.width,0,1);
+ pause();playhead=H.clamp(a.start+frac*a.dur,0,total());
+ render(playhead);syncMedia(playhead,false);renderBeatPanel();});
+
 /* ---------- export ---------- */
 function pickMime(){const cands=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
  for(const m of cands)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return '';}
@@ -772,6 +948,7 @@ document.addEventListener('keydown',e=>{
  window.__cutlab={get project(){return project;},render,total,loadSample,
   setPlayhead:t=>{playhead=t;render(t);},get playhead(){return playhead;},
   get playing(){return playing;},helpers:H,
-  silence:{analyse:analyseSilence,apply:applySilence,state:()=>sil}};
+  silence:{analyse:analyseSilence,apply:applySilence,state:()=>sil},
+  beats:{analyse:analyseBeats,autoCut:applyAutoCut,times:beatTimeList,state:()=>beatUI}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();

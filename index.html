@@ -107,6 +107,45 @@
      <button class="big" id="silAnalyse"><span data-icon="waveform" data-icon-size="18"></span> Analyse audio</button>
      <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Analysis runs on your device from the clip's own audio. Very quiet speech can look like silence — raise padding or lower the threshold if words get clipped. Undo restores everything.</span></p>
     </div>
+    <div class="toolCard" id="beatCard">
+     <div class="toolHead"><span class="toolTile beatTile" data-icon="metronome" data-icon-size="22"></span>
+      <div><b>Beat markers</b><small>Find the music's beat, snap edits to it, auto-cut on rhythm.</small></div></div>
+     <p class="note" id="beatTarget"></p>
+     <button class="big" id="beatAnalyse"><span data-icon="metronome" data-icon-size="18"></span> Find the beat</button>
+     <div id="beatStats"></div>
+     <canvas id="beatWave" width="640" height="120" hidden></canvas>
+     <p class="note" id="beatWaveLabel" hidden></p>
+     <div id="beatControls" hidden>
+      <div class="propHead"><span data-icon="metronome" data-icon-size="15"></span> Markers</div>
+      <div class="chiprow" id="beatDivision" role="group" aria-label="Marker spacing">
+       <button data-div="1">Every beat</button><button data-div="2">Every 2 beats</button><button data-div="4">Every bar (4)</button>
+      </div>
+      <div class="props">
+       <label><span class="sliderLabel"><span>Tempo (manual fix)</span><b id="beatBpmVal"></b></span>
+        <input type="range" id="beatBpm" min="60" max="180" step="1" value="112" aria-label="Tempo in beats per minute"></label>
+       <label><span class="sliderLabel"><span>Nudge markers</span><b id="beatNudgeVal"></b></span>
+        <input type="range" id="beatNudge" min="-250" max="250" step="5" value="0" aria-label="Nudge markers in milliseconds"></label>
+      </div>
+      <div class="row">
+       <button class="ghost" id="beatTap" style="flex:1"><span data-icon="timer" data-icon-size="16"></span> Tap tempo</button>
+       <button class="ghost" id="beatReset" style="flex:1"><span data-icon="rotate" data-icon-size="16"></span> Detected</button>
+      </div>
+      <label class="checkRow"><input type="checkbox" id="beatShow" checked><span>Show markers on timeline</span></label>
+      <label class="checkRow"><input type="checkbox" id="beatSnap" checked><span><span data-icon="magnet" data-icon-size="15"></span> Snap dragging &amp; seeking to beats</span></label>
+      <div class="propHead"><span data-icon="scissors" data-icon-size="15"></span> Auto-cut to beat</div>
+      <div class="segmented" role="group" aria-label="What to auto-cut">
+       <button id="beatScopeAll" class="on" title="Cut every video clip on the beats">All clips</button>
+       <button id="beatScopeSel" title="Cut only the selected clip">Selected clip</button>
+      </div>
+      <div class="chiprow" id="beatMinPiece" role="group" aria-label="Shortest piece after cutting">
+       <button data-min="0.25">Min piece 0.25s</button><button data-min="0.5">0.5s</button><button data-min="1">1s</button>
+      </div>
+      <label class="checkRow"><input type="checkbox" id="beatKeepTr"><span>Keep transitions on new cuts</span></label>
+      <button class="big" id="beatAutoCut"><span data-icon="scissors" data-icon-size="18"></span> Auto-cut on beats</button>
+      <button class="ghost" id="beatClear" style="width:100%"><span data-icon="trash" data-icon-size="16"></span> Remove markers</button>
+     </div>
+     <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Works best on drum-heavy music. Sparse or ambient tracks can fool it — check the markers against the waveform, then fix with the tempo slider or tap tempo. Markers follow the music clip if you move it.</span></p>
+    </div>
    </div>
   </div>
  </section>
