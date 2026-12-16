@@ -108,4 +108,53 @@ ok('remapRange fully cut -> null',H.remapRange(applied.segments,2.4,.8)===null);
 ok('speed-aware apply',(()=>{const c=[{id:'s',type:'video',duration:7,trimStart:0,trimEnd:7,speed:2,transition:'none'}];
  const a=H.applySilenceToClips(c,{s:det.keeps},uidFn);
  return Math.abs(H.totalDur(a.clips)-(7-det.removed)/2)<.02&&Math.abs(a.removed-det.removed/2)<.02;})());
+/* Day 2: beat detection */
+function kickTrack(bpm,secs,hats,off){const sr=16000,buf=new Float32Array(secs*sr),beat=60/bpm;
+ for(let t=off||0;t<secs;t+=beat){
+  for(let i=0;i<sr*0.15;i++){const x=i/sr,idx=Math.floor(t*sr)+i;
+   if(idx<buf.length)buf[idx]+=Math.sin(2*Math.PI*(150-700*x)*x)*Math.exp(-x*28)*0.9;}
+  if(hats){const ht=t+beat/2;
+   for(let i=0;i<sr*0.04;i++){const x=i/sr,idx=Math.floor(ht*sr)+i;
+    if(idx<buf.length)buf[idx]+=(Math.random()*2-1)*Math.exp(-x*90)*0.25;}}}
+ return buf;}
+const bd112=H.detectBeats(kickTrack(112,12,true,0),16000,{});
+ok('beat 112bpm with hats detected',Math.abs(bd112.bpm-112)<2,'bpm='+bd112.bpm);
+ok('beat at 0 found, count 23',bd112.beats.length===23&&Math.abs(bd112.beats[0])<0.02,'n='+bd112.beats.length+' first='+bd112.beats[0]);
+ok('beat spacing ~0.536',Math.abs((bd112.beats[5]-bd112.beats[4])-60/112)<0.02);
+ok('beat confidence high on kicks',bd112.confidence>0.5,'conf='+bd112.confidence);
+const bd120=H.detectBeats(kickTrack(120,12,false,0.23),16000,{});
+ok('beat 120bpm offset phase',Math.abs(bd120.bpm-120)<2&&Math.abs(bd120.beats[0]-0.23)<0.02);
+const bd90=H.detectBeats(kickTrack(90,12,true,0.1),16000,{});
+ok('beat 90bpm not doubled by hats',Math.abs(bd90.bpm-90)<3,'bpm='+bd90.bpm);
+const bd140=H.detectBeats(kickTrack(140,12,true,0),16000,{});
+ok('beat 140bpm detected',Math.abs(bd140.bpm-140)<3,'bpm='+bd140.bpm);
+ok('silence has no beat',H.detectBeats(new Float32Array(16000*5),16000,{}).beats.length===0);
+ok('too-short audio has no beat',H.detectBeats(kickTrack(120,1,false,0),16000,{}).beats.length===0);
+ok('beat range start/end respected',(()=>{const d=H.detectBeats(kickTrack(120,12,false,0),16000,{start:2,end:6});
+ return d.beats.length>=7&&d.beats.every(b=>b>=2&&b<=6);})());
+ok('selectBeatTimes division + downbeat + nudge',(()=>{
+ const s=H.selectBeatTimes([0,.5,1,1.5,2,2.5,3,3.5],2,0.01);
+ return s.length===4&&Math.abs(s[1].t-1.01)<1e-9&&s[0].down&&s[2].down&&!s[1].down;})());
+ok('gridBeats manual tempo anchored',(()=>{
+ const g=H.gridBeats(0.23,0.5,0,3);return g.length===6&&Math.abs(g[0]-0.23)<1e-9;})());
+ok('tapTempo median bpm',Math.abs(H.tapTempoBpm([0,500,1010,1490,2000])-120)<3);
+ok('tapTempo needs 3 taps',H.tapTempoBpm([0,500])===0);
+/* auto-cut maths */
+let uidB=0;const uidBFn=()=>'cut'+(++uidB);
+const acClips=[{id:'c1',type:'sample',duration:3,trimStart:0,trimEnd:3,speed:1,transition:'crossfade'},
+ {id:'c2',type:'sample',duration:3,trimStart:0,trimEnd:3,speed:1,transition:'none'}];
+const ac=H.splitClipsAtTimes(acClips,[0,0.536,1.071,1.607,2.143,2.679,3.214,3.75,4.286,4.821,5.357,5.893],uidBFn,{minPiece:.4});
+ok('auto-cut cuts inside clips only',ac.cuts===8,'cuts='+ac.cuts); /* 4 per clip: edge beats leave <0.4s pieces */
+ok('auto-cut piece count + total preserved',ac.clips.length===10&&Math.abs(H.totalDur(ac.clips)-6)<0.01);
+ok('auto-cut first pieces keep ids',ac.clips[0].id==='c1'&&ac.clips.some(c=>c.id==='c2'));
+ok('auto-cut hard cuts by default',ac.clips[0].transition==='none'&&ac.clips[4].transition==='crossfade');
+const acKeep=H.splitClipsAtTimes(acClips,[1,2],uidBFn,{minPiece:.4,keepTransition:true});
+ok('auto-cut keepTransition option',acKeep.clips[0].transition==='crossfade'&&acKeep.cuts===2);
+const acMin=H.splitClipsAtTimes(acClips,[0.2,1,1.2,2.9],uidBFn,{minPiece:.5});
+ok('auto-cut minPiece guards edges + spacing',acMin.cuts===1,'cuts='+acMin.cuts);
+const acOnly=H.splitClipsAtTimes(acClips,[1,4],uidBFn,{minPiece:.4,onlyId:'c2'});
+ok('auto-cut onlyId scope',acOnly.cuts===1&&acOnly.clips.length===3&&acOnly.clips[0].id==='c1');
+const acSpeed=H.splitClipsAtTimes([{id:'s',duration:6,trimStart:1,trimEnd:7,speed:2,transition:'none'}],[1.5],uidBFn,{minPiece:.4});
+ok('auto-cut speed-aware source trims',acSpeed.cuts===1&&Math.abs(acSpeed.clips[0].trimEnd-4)<1e-9&&Math.abs(acSpeed.clips[1].trimStart-4)<1e-9);
+ok('metronome + magnet icons exist',!!H.ICONS.metronome&&!!H.ICONS.magnet);
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

@@ -82,6 +82,14 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   Filler-word removal needs a transcript — lands with Day 6 as planned.
 - **Day 2 — Beat markers + snap-to-beat.** Spectral-flux onset/tempo analysis of music track,
   markers on timeline, clip edges snap to beats, "Auto-cut to beat" splits main clip on beats.
+  ✅ **Done 2026-12-16.** Tools tab: energy-flux onset envelope + autocorrelation tempo
+  (60–180 BPM, anti-octave prior) + phase search + per-beat refinement, all on-device.
+  Amber timeline markers (tall = bar), every-beat/2/bar spacing, waveform with beat ticks,
+  manual tempo slider + tap tempo + ±250ms nudge + reset-to-detected, snap for clip-edge
+  trim / text & music dragging / ruler seeking, auto-cut (all/selected clip, min-piece
+  0.25/0.5/1s, keep-transitions option, cut-count preview, undo). Markers persist in the
+  project and follow the music clip. Verified: sample 112 BPM loop detected at 112,
+  97/97 unit + 50/50 browser.
 - **Day 3 — Export presets + quality honesty.** TikTok/Reels/Shorts/YouTube/WhatsApp presets
   (aspect+res+bitrate), estimated file size, cover-frame picker (export JPG thumbnail).
 - **Day 4 — WebCodecs fast export (Mediabunny).** Frame-stepped render → VideoEncoder →

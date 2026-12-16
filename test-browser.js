@@ -136,6 +136,60 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
   afterUndo.clips===clipsBefore+1&&Math.abs(afterUndo.total-totalBefore)<.05,JSON.stringify(afterUndo));
  await page.click('#redoBtn');await sleep(400);
  log('redo reapplies cuts',await page.evaluate(()=>window.__cutlab.project.clips.length)===clipsBefore+3);
+
+ // Day 2: beat markers on the generated 112 BPM loop + snap + auto-cut
+ await page.evaluate(()=>{window.scrollTo(0,0);
+  document.querySelector('#tabs button[data-tab="tools"]').click();
+  document.getElementById('beatCard').scrollIntoView();});
+ await sleep(300);
+ log('beat card visible',await page.$eval('#beatCard',e=>!!e.offsetParent));
+ log('silence apply hidden when no analysis',await page.$eval('#silApply',e=>!e.offsetParent));
+ await page.evaluate(()=>document.getElementById('beatAnalyse').click());
+ await page.waitForFunction(()=>/BPM/.test(document.getElementById('beatStats').textContent),{timeout:20000});
+ const beatStats=await page.$eval('#beatStats',e=>e.textContent.replace(/\s+/g,' '));
+ const bpmFound=parseInt(beatStats,10);
+ log('beat detected ~112 BPM',bpmFound>=109&&bpmFound<=115,beatStats);
+ const markerCount=await page.$$eval('.beatMarker',n=>n.length);
+ log('beat markers on timeline >=10',markerCount>=10,'count='+markerCount);
+ log('downbeat markers present',await page.$$eval('.beatMarker.down',n=>n.length)>=2);
+ log('beat waveform shown',await page.$eval('#beatWave',e=>!e.hidden));
+ const beatTimes=await page.evaluate(()=>window.__cutlab.beats.times());
+ log('first beat near music start',beatTimes.length>10&&beatTimes[0]<0.6,beatTimes.slice(0,3).join(','));
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-beat.png')});
+ await page.evaluate(()=>document.querySelector('#beatDivision [data-div="2"]').click());await sleep(250);
+ const halfMarkers=await page.$$eval('.beatMarker',n=>n.length);
+ log('every-2-beats halves markers',halfMarkers<markerCount&&halfMarkers>=Math.floor(markerCount/2)-1,
+  markerCount+' -> '+halfMarkers);
+ await page.evaluate(()=>document.querySelector('#beatDivision [data-div="1"]').click());await sleep(250);
+ // snap: ruler click 0.1s past a beat lands exactly on it
+ const snapped=await page.evaluate(()=>{
+  const times=window.__cutlab.beats.times();const target=times[3];
+  const ruler=document.getElementById('ruler'),rect=ruler.getBoundingClientRect();
+  const pxPerSec=46; /* default zoom */
+  const x=rect.left+(target+0.1)*pxPerSec;
+  ruler.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:x,clientY:rect.top+5}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:x,clientY:rect.top+5}));
+  return{target,playhead:window.__cutlab.playhead};});
+ log('ruler seek snaps to beat',Math.abs(snapped.playhead-snapped.target)<0.02,JSON.stringify(snapped));
+ // manual tempo + reset
+ await page.evaluate(()=>{const s=document.getElementById('beatBpm');s.value=90;
+  s.dispatchEvent(new Event('input',{bubbles:true}));});await sleep(250);
+ log('manual tempo 90 BPM applied',await page.evaluate(()=>Math.round(window.__cutlab.project.beats.bpm))===90);
+ await page.evaluate(()=>document.getElementById('beatReset').click());await sleep(250);
+ const bpmReset=await page.evaluate(()=>Math.round(window.__cutlab.project.beats.bpm));
+ log('reset restores detected tempo',bpmReset>=109&&bpmReset<=115,'bpm='+bpmReset);
+ // auto-cut
+ const preCut=await page.evaluate(()=>({clips:window.__cutlab.project.clips.length,total:window.__cutlab.total()}));
+ const cutLabel=await page.$eval('#beatAutoCut',e=>e.textContent);
+ log('auto-cut preview counts cuts',/Auto-cut: \d+ cuts?/.test(cutLabel),cutLabel.trim());
+ await page.evaluate(()=>document.getElementById('beatAutoCut').click());await sleep(600);
+ const postCut=await page.evaluate(()=>({clips:window.__cutlab.project.clips.length,total:window.__cutlab.total()}));
+ log('auto-cut splits clips, duration preserved',
+  postCut.clips>preCut.clips&&Math.abs(postCut.total-preCut.total)<0.05,
+  JSON.stringify({preCut,postCut}));
+ await page.click('#undoBtn');await sleep(400);
+ log('undo restores pre-auto-cut clips',
+  await page.evaluate(()=>window.__cutlab.project.clips.length)===preCut.clips);
  // export short: trim project to ~2s by deleting clips via API state? use export on full but cap: set clips dur small
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.audios[0].dur=2;});
  await page.click('#exportBtn');await sleep(400);
@@ -155,6 +209,10 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflow2=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with tools tab',!overflow2);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-silence-mobile.png')});
+ await page.evaluate(()=>document.getElementById('beatCard').scrollIntoView());await sleep(400);
+ const overflow3=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with beat card',!overflow3);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-beat-mobile.png')});
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

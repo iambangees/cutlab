@@ -110,6 +110,8 @@ var ICONS={
  waveform:'<path d="M3 12h2.5l2-6 3 12 2.5-8 1.8 4H21"/>',
  silenceCut:'<path d="M3.5 9.5v5M7 6.5v11M10.5 9v6" stroke-width="2.2"/><path d="M14 9.5v5M17.5 6.5v11M21 9.5v5" stroke-width="2.2" opacity=".45"/><path d="m12.8 3.5-1.6 17" stroke-dasharray="2.4 2.6"/>',
  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+ metronome:'<path d="M9.2 3.5h5.6l2.4 17H6.8Z"/><path d="M9.9 8h4.2"/><path d="M12 16.8 16.3 7.2"/><circle cx="12" cy="16.8" r="1.35"'+F+'/>',
+ magnet:'<path d="M6 3.5v8a6 6 0 0 0 12 0v-8"/><path d="M6 3.5h4.5V9H6zM13.5 3.5H18V9h-4.5z"/>',
  lock:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><path d="M12 14.8v2.4"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
@@ -275,9 +277,144 @@ var SILENCE_PRESETS=[
  {id:'tight',name:'Tight',thresholdDb:-32,minSilence:0.3,keepGap:0.05}
 ];
 
+/* ================= BEAT DETECTION (Day 2) =================
+   Energy-flux onset envelope (10ms hop) -> autocorrelation tempo
+   (60-180 BPM, mild 120-centred prior against octave errors) ->
+   phase search -> per-beat refinement to the local onset peak.
+   Pure maths on decoded mono samples; times in source seconds. */
+function onsetEnvelope(samples,sampleRate,start,end){
+ var hopSec=0.01,hop=Math.max(1,Math.round(hopSec*sampleRate));
+ var frame=hop; /* 10ms blocks: longer windows bias onsets early */
+ var s0=Math.floor(start*sampleRate),s1=Math.min(samples.length,Math.ceil(end*sampleRate));
+ var n=Math.max(0,Math.floor((s1-s0)/hop));
+ var env=new Float32Array(n),prev=0;
+ for(var i=0;i<n;i++){
+  var a=s0+i*hop,b=Math.min(s1,a+frame),sum=0;
+  for(var j=a;j<b;j++)sum+=samples[j]*samples[j];
+  var rms=Math.sqrt(sum/Math.max(1,b-a));
+  env[i]=i?Math.max(0,rms-prev):rms;prev=rms; /* loud start = onset at 0 */
+ }
+ return{env:env,hopSec:hopSec};
+}
+function detectBeats(samples,sampleRate,opts){
+ opts=opts||{};
+ var start=Math.max(0,opts.start||0);
+ var end=opts.end==null?samples.length/sampleRate:Math.min(opts.end,samples.length/sampleRate);
+ var minBpm=opts.minBpm||60,maxBpm=opts.maxBpm||180;
+ var empty={beats:[],bpm:0,period:0,confidence:0,start:start,end:end};
+ if(end-start<2||!samples.length)return empty;
+ var oe=onsetEnvelope(samples,sampleRate,start,end),env=oe.env,hopSec=oe.hopSec;
+ var n=env.length,mean=0,i,k;
+ for(i=0;i<n;i++)mean+=env[i];mean/=Math.max(1,n);
+ var energy=0;for(i=0;i<n;i++){env[i]=Math.max(0,env[i]-mean*0.5);energy+=env[i]*env[i];}
+ if(energy<=1e-12)return empty;
+ var lagMin=Math.max(2,Math.round(60/maxBpm/hopSec));
+ var lagMax=Math.min(n-2,Math.round(60/minBpm/hopSec));
+ if(lagMax<=lagMin)return empty;
+ var scores=new Float32Array(lagMax+2),bestLag=lagMin,bestScore=-1;
+ for(var lag=lagMin;lag<=lagMax;lag++){
+  var s=0;for(i=0;i+lag<n;i++)s+=env[i]*env[i+lag];
+  s/=(n-lag);
+  var bpmL=60/(lag*hopSec);
+  var prior=Math.exp(-0.5*Math.pow(Math.log2(bpmL/120)/1.15,2));
+  scores[lag]=s*(0.72+0.28*prior);
+  if(scores[lag]>bestScore){bestScore=scores[lag];bestLag=lag;}
+ }
+ /* parabolic interpolation around the peak for sub-hop period */
+ var period=bestLag*hopSec;
+ if(bestLag>lagMin&&bestLag<lagMax){
+  var y0=scores[bestLag-1],y1=scores[bestLag],y2=scores[bestLag+1];
+  var denom=(y0-2*y1+y2);
+  if(denom!==0){var shift=clamp(0.5*(y0-y2)/denom,-1,1);period=(bestLag+shift)*hopSec;}
+ }
+ var confidence=clamp(bestScore/Math.max(1e-12,energy/n)*1.6,0,1);
+ /* phase: offset in [0,period) maximising onset sum on the grid.
+    Smoothed envelope (max of neighbours) tolerates 10-20ms jitter. */
+ var sm=new Float32Array(n);
+ for(i=0;i<n;i++)sm[i]=Math.max(env[i],i?env[i-1]*0.7:0,i<n-1?env[i+1]*0.7:0);
+ var steps=Math.max(8,Math.round(period/hopSec)),bestPhase=0,bestPhaseScore=-1;
+ for(var p=0;p<steps;p++){
+  var off=p*hopSec,sc=0,cnt=0;
+  for(var t=off;t<end-start;t+=period){var idx=Math.round(t/hopSec);if(idx<n){sc+=sm[idx];cnt++;}}
+  sc/=Math.max(1,cnt);
+  if(sc>bestPhaseScore){bestPhaseScore=sc;bestPhase=off;}
+ }
+ /* grid beats, each refined to the strongest onset nearby */
+ var beats=[],refineWin=Math.min(0.09,period*0.22);
+ var bt0=bestPhase;
+ while(bt0-period>=-refineWin)bt0-=period; /* first beat may sit at 0 */
+ for(var bt=bt0;bt<=end-start+refineWin;bt+=period){
+  var centre=Math.round(bt/hopSec),win=Math.round(refineWin/hopSec);
+  var bi=centre,bv=-1;
+  for(k=Math.max(0,centre-win);k<=Math.min(n-1,centre+win);k++)
+   if(env[k]>bv){bv=env[k];bi=k;}
+  var refined=bv>mean*0.35?bi*hopSec:bt;
+  var abs=start+refined;
+  if(abs>=start-0.001&&abs<=end+0.001&&(!beats.length||abs-beats[beats.length-1]>period*0.5))
+   beats.push(abs);
+ }
+ return{beats:beats,bpm:60/period,period:period,confidence:confidence,start:start,end:end};
+}
+/* Every Nth beat (division 1/2/4) plus a manual nudge. */
+function selectBeatTimes(beats,division,offset){
+ division=Math.max(1,division||1);offset=offset||0;
+ var out=[];
+ for(var i=0;i<beats.length;i+=division)out.push({t:beats[i]+offset,down:i%4===0,index:i});
+ return out;
+}
+/* Regenerate a steady grid (manual BPM / tap tempo), anchored at first. */
+function gridBeats(first,period,start,end){
+ var out=[];if(!(period>0.2))return out;
+ var t=first;
+ while(t-period>=start)t-=period;
+ for(;t<=end+0.001;t+=period)if(t>=start-0.001)out.push(t);
+ return out;
+}
+function tapTempoBpm(taps){
+ if(!taps||taps.length<3)return 0;
+ var iv=[];
+ for(var i=1;i<taps.length;i++){var d=(taps[i]-taps[i-1])/1000;if(d>0.25&&d<2)iv.push(d);}
+ if(iv.length<2)return 0;
+ iv.sort(function(a,b){return a-b;});
+ var med=iv[Math.floor(iv.length/2)];
+ return clamp(60/med,40,220);
+}
+/* Split main-track clips at timeline times (auto-cut to beat).
+   Guards: no piece shorter than minPiece; optionally one clip only.
+   Returns new clips + piece provenance for blob copies. */
+function splitClipsAtTimes(clips,times,uidFn,opts){
+ opts=opts||{};
+ var minPiece=opts.minPiece==null?0.4:opts.minPiece;
+ var sorted=(times||[]).slice().sort(function(a,b){return a-b;});
+ var out=[],pieces=[],cuts=0,acc=0;
+ clips.forEach(function(c){
+  var dur=clipDur(c),cStart=acc,cEnd=acc+dur;acc=cEnd;
+  if(opts.onlyId&&c.id!==opts.onlyId){out.push(c);return;}
+  var localCuts=[],last=0;
+  sorted.forEach(function(t){
+   var local=t-cStart;
+   if(local>=minPiece&&local<=dur-minPiece&&local-last>=minPiece){localCuts.push(local);last=local;}
+  });
+  if(!localCuts.length){out.push(c);return;}
+  var bounds=[0].concat(localCuts,[dur]);
+  for(var i=0;i<bounds.length-1;i++){
+   var piece=Object.assign({},c,{
+    trimStart:c.trimStart+bounds[i]*(c.speed||1),
+    trimEnd:c.trimStart+bounds[i+1]*(c.speed||1)});
+   if(i>0)piece.id=uidFn();
+   if(i<bounds.length-2&&!opts.keepTransition)piece.transition='none';
+   out.push(piece);pieces.push({id:piece.id,fromId:c.id});
+  }
+  cuts+=localCuts.length;
+ });
+ return{clips:out,pieces:pieces,cuts:cuts};
+}
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
  rmsDb:rmsDb,detectSilences:detectSilences,applySilenceToClips:applySilenceToClips,
- mapTimelineTime:mapTimelineTime,remapRange:remapRange,SILENCE_PRESETS:SILENCE_PRESETS};
+ mapTimelineTime:mapTimelineTime,remapRange:remapRange,SILENCE_PRESETS:SILENCE_PRESETS,
+ onsetEnvelope:onsetEnvelope,detectBeats:detectBeats,selectBeatTimes:selectBeatTimes,
+ gridBeats:gridBeats,tapTempoBpm:tapTempoBpm,splitClipsAtTimes:splitClipsAtTimes};
 });

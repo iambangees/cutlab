@@ -5,6 +5,15 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM at 720p/1080p.
 
+## Day 2 sprint — beat markers + snap + auto-cut (2026-12-16)
+
+Tools tab → **Beat markers**: on-device tempo detection (onset envelope + autocorrelation,
+60–180 BPM) puts amber markers on the timeline (tall ticks = bar starts). Spacing presets
+(every beat / 2 / bar), waveform with beat ticks, manual tempo + tap tempo + nudge fixes,
+snap-to-beat for trimming, dragging and seeking, and **Auto-cut** that splits clips on the
+beat (all/selected, min-piece guard, undo). Markers save with the project and follow the
+music clip. Best on drum-heavy tracks; sparse music can fool it — the fixes are built in.
+
 ## Day 1 sprint — silence remover (2026-12-16)
 
 Tools tab → **Silence remover**: analyse a selected video clip/audio or all clips (on-device RMS
