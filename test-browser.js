@@ -190,13 +190,71 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.click('#undoBtn');await sleep(400);
  log('undo restores pre-auto-cut clips',
   await page.evaluate(()=>window.__cutlab.project.clips.length)===preCut.clips);
- // export short: trim project to ~2s by deleting clips via API state? use export on full but cap: set clips dur small
+ // Day 3: export presets + cover picker, then a real short export
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.audios[0].dur=2;});
- await page.click('#exportBtn');await sleep(400);
+ try{const cdp=await page.createCDPSession();
+  await cdp.send('Page.setDownloadBehavior',{behavior:'deny'});}catch(e){}
+ await page.click('#exportBtn');await sleep(500);
+ log('export preset cards = 8',await page.$$eval('#expPresets .expPreset',n=>n.length)===8);
+ const sum0=await page.$eval('#expSummary',e=>e.textContent.replace(/\s+/g,' '));
+ log('default TikTok 1080x1920 + estimate',/1080×1920/.test(sum0)&&/Estimated file/.test(sum0),sum0.slice(0,90));
+ log('safe frame overlay shown for TikTok',await page.$eval('#safeOverlay',e=>!e.hidden));
+ await page.waitForFunction(()=>document.querySelectorAll('#coverStrip .coverThumb img').length===6,{timeout:20000});
+ log('cover strip has 6 frame choices',true);
+ await page.waitForFunction(()=>{const i=document.getElementById('coverImg');return i&&i.src.startsWith('blob:');},{timeout:10000});
+ log('cover preview rendered',true);
+ const estBalanced=await page.evaluate(()=>window.__cutlab.exports.estimate());
+ await page.evaluate(()=>document.querySelector('#expQuality [data-quality="small"]').click());await sleep(200);
+ const estSmall=await page.evaluate(()=>window.__cutlab.exports.estimate());
+ log('smaller quality lowers estimate',estSmall<estBalanced*0.6,estBalanced+' -> '+estSmall);
+ await page.evaluate(()=>document.querySelector('#expQuality [data-quality="balanced"]').click());await sleep(200);
+ await page.evaluate(()=>document.querySelector('#expPresets [data-preset="youtube"]').click());await sleep(600);
+ const sumYt=await page.$eval('#expSummary',e=>e.textContent.replace(/\s+/g,' '));
+ log('YouTube preset 1920x1080',/1920×1080/.test(sumYt),sumYt.slice(0,60));
+ log('crop warning + match button for mismatched aspect',
+  await page.$eval('#expCrop',e=>/centre-crop/.test(e.textContent)&&!!document.getElementById('matchAspect')));
+ await page.evaluate(()=>document.getElementById('matchAspect').click());await sleep(400);
+ log('match aspect switches project to 16:9',
+  await page.evaluate(()=>window.__cutlab.project.aspect)==='16:9');
+ await page.evaluate(()=>document.querySelector('#expPresets [data-preset="tiktok"]').click());await sleep(400);
+ await page.evaluate(()=>document.getElementById('matchAspect').click());await sleep(600);
+ log('match aspect back to 9:16',await page.evaluate(()=>window.__cutlab.project.aspect)==='9:16');
+ await page.waitForFunction(()=>document.querySelectorAll('#coverStrip .coverThumb img').length===6,{timeout:20000});
+ await page.evaluate(()=>document.querySelectorAll('#coverStrip .coverThumb')[3].click());await sleep(500);
+ log('cover thumb sets cover moment',
+  await page.evaluate(()=>window.__cutlab.exports.state().coverTime)>0.8);
+ await page.evaluate(()=>{const c=document.getElementById('coverTitleOn');c.checked=true;
+  c.dispatchEvent(new Event('change',{bubbles:true}));
+  const t=document.getElementById('coverTitle');t.value='Lagos vibes';t.dispatchEvent(new Event('input',{bubbles:true}));});
+ await sleep(700);
+ const coverDl=await page.evaluate(()=>window.__cutlab.exports.downloadCover());
+ log('cover JPG downloads at preset size',
+  coverDl&&coverDl.type==='image/jpeg'&&coverDl.w===1080&&coverDl.h===1920&&coverDl.size>10000,
+  JSON.stringify(coverDl));
+ const emojiInModal=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.getElementById('modal').textContent);});
+ log('no emoji in export modal (DOM scan)',!emojiInModal);
+ await page.evaluate(()=>{document.querySelector('#modal .sheet').scrollTop=0;});await sleep(300);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-export.png')});
+ // cancel path
+ await page.evaluate(()=>document.getElementById('startExport').scrollIntoView());
+ await page.click('#startExport');await sleep(450);
+ await page.evaluate(()=>document.getElementById('cancelExport').click());
+ await page.waitForFunction(()=>/cancelled/.test(document.getElementById('expOut').textContent),{timeout:10000});
+ log('export cancel discards cleanly',true);
+ // real export on WhatsApp preset (720x1280, small file)
+ await page.evaluate(()=>{document.querySelector('#modal .sheet').scrollTop=0;
+  document.querySelector('#expPresets [data-preset="whatsapp"]').click();});await sleep(600);
+ const sumWa=await page.$eval('#expSummary',e=>e.textContent.replace(/\s+/g,' '));
+ log('WhatsApp preset 720x1280',/720×1280/.test(sumWa),sumWa.slice(0,60));
+ await page.evaluate(()=>document.getElementById('startExport').scrollIntoView());
  await page.click('#startExport');
  await page.waitForFunction(()=>document.querySelector('#expOut a[download]'),{timeout:30000});
- const exp=await page.$eval('#expOut',e=>e.textContent);
- log('export produces downloadable video',/MB/.test(exp),exp.slice(0,60));
+ const exp=await page.$eval('#expOut',e=>e.textContent.replace(/\s+/g,' '));
+ const expName=await page.$eval('#expOut a[download]',a=>a.getAttribute('download'));
+ log('export produces downloadable video',/MB|KB/.test(exp)&&/estimated/.test(exp),exp.slice(0,80));
+ log('export filename carries preset',/whatsapp\.(mp4|webm)$/.test(expName),expName);
  await page.click('#modalClose');
  await page.screenshot({path:path.join(__dirname,'test-screenshot-desktop.png')});
  // mobile
@@ -213,6 +271,12 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflow3=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with beat card',!overflow3);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-beat-mobile.png')});
+ await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('exportBtn').click();});await sleep(900);
+ const overflow4=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with export modal',!overflow4);
+ log('export presets visible on mobile',await page.$$eval('#expPresets .expPreset',n=>n.length)===8);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-export-mobile.png')});
+ await page.evaluate(()=>document.getElementById('modalClose').click());await sleep(200);
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

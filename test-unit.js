@@ -157,4 +157,53 @@ ok('auto-cut onlyId scope',acOnly.cuts===1&&acOnly.clips.length===3&&acOnly.clip
 const acSpeed=H.splitClipsAtTimes([{id:'s',duration:6,trimStart:1,trimEnd:7,speed:2,transition:'none'}],[1.5],uidBFn,{minPiece:.4});
 ok('auto-cut speed-aware source trims',acSpeed.cuts===1&&Math.abs(acSpeed.clips[0].trimEnd-4)<1e-9&&Math.abs(acSpeed.clips[1].trimStart-4)<1e-9);
 ok('metronome + magnet icons exist',!!H.ICONS.metronome&&!!H.ICONS.magnet);
+
+/* Day 3: export presets + cover maths */
+ok('export presets >=8 incl platforms',H.EXPORT_PRESETS.length>=8&&
+ ['tiktok','reels','shorts','youtube','whatsapp','feed','square','custom'].every(id=>H.exportPreset(id).id===id));
+ok('preset ids unique',new Set(H.EXPORT_PRESETS.map(p=>p.id)).size===H.EXPORT_PRESETS.length);
+ok('fixed presets have even dims matching aspect',H.EXPORT_PRESETS.filter(p=>p.id!=='custom').every(p=>{
+ const[a,b]=p.aspect.split(':').map(Number);
+ return p.w%2===0&&p.h%2===0&&Math.abs(p.w/p.h-a/b)<0.01;}));
+ok('tiktok/reels/shorts are 1080x1920',
+ ['tiktok','reels','shorts'].every(id=>{const p=H.exportPreset(id);return p.w===1080&&p.h===1920;}));
+ok('youtube 1920x1080, whatsapp 720x1280 smaller bitrate',
+ H.exportPreset('youtube').w===1920&&H.exportPreset('whatsapp').w===720&&
+ H.exportPreset('whatsapp').videoBps<H.exportPreset('tiktok').videoBps/3);
+ok('safe zones are sane fractions',H.EXPORT_PRESETS.filter(p=>p.safe).every(p=>
+ ['top','right','bottom','left'].every(k=>p.safe[k]>=0&&p.safe[k]<0.4)&&p.safe.bottom>p.safe.top));
+ok('dimsForAspect all aspects',JSON.stringify(H.dimsForAspect('9:16',1920))==='{"w":1080,"h":1920}'&&
+ JSON.stringify(H.dimsForAspect('16:9',1920))==='{"w":1920,"h":1080}'&&
+ JSON.stringify(H.dimsForAspect('1:1',1080))==='{"w":1080,"h":1080}'&&
+ JSON.stringify(H.dimsForAspect('4:5',1920))==='{"w":1536,"h":1920}');
+ok('custom preset resolves to project aspect + bitrate',(()=>{const p=H.resolveExportPreset(H.exportPreset('custom'),'16:9');
+ return p.aspect==='16:9'&&p.w===1920&&p.h===1080&&p.videoBps>8000000;})());
+ok('resolve does not mutate registry',H.exportPreset('custom').w===0);
+ok('quality levels ordered',H.QUALITY_LEVELS.length===3&&
+ H.qualityLevel('small').mult<1&&H.qualityLevel('best').mult>1&&H.qualityLevel('nope').id==='balanced');
+ok('estimate scales with duration + quality + fps',(()=>{
+ const p=H.exportPreset('tiktok'),base=H.estimateExportBytes(p,30,'balanced',30);
+ return Math.abs(H.estimateExportBytes(p,60,'balanced',30)-2*base)<1&&
+  H.estimateExportBytes(p,30,'small',30)<base*0.6&&
+  H.estimateExportBytes(p,30,'best',30)>base*1.4&&
+  H.estimateExportBytes(p,30,'balanced',60)>base*1.25&&
+  H.estimateExportBytes(p,30,'balanced',24)<base;})());
+ok('estimate 30s tiktok ~45MB, whatsapp ~9MB',(()=>{
+ const t=H.estimateExportBytes(H.exportPreset('tiktok'),30,'balanced',30)/1048576;
+ const w=H.estimateExportBytes(H.exportPreset('whatsapp'),30,'balanced',30)/1048576;
+ return t>40&&t<50&&w>8&&w<11;})());
+ok('formatBytes',H.formatBytes(512)==='1 KB'&&H.formatBytes(1536)==='2 KB'&&
+ H.formatBytes(5.25*1048576)==='5.3 MB'&&H.formatBytes(45*1048576)==='45 MB'&&
+ H.formatBytes(1.5*1073741824)==='1.50 GB'&&H.formatBytes(0)==='0 KB');
+ok('slug + export filename',H.slugifyName('Sample — Lagos vibes!')==='sample-lagos-vibes'&&
+ H.exportFileName('My Video','tiktok','mp4')==='my-video-tiktok.mp4'&&
+ H.exportFileName('','cover','.jpg')==='cutlab-cover.jpg');
+ok('coverTimes spaced + inset',(()=>{const t=H.coverTimes(9,6);
+ return t.length===6&&t[0]>0&&t[5]<9&&t.every((v,i)=>i===0||v>t[i-1]);})());
+ok('coverTimes short/empty safe',H.coverTimes(0,6).length===1&&H.coverTimes(2,1)[0]===1);
+ok('wrapLines wraps + truncates',JSON.stringify(H.wrapLines('one two three four',7,3))==='["one two","three","four"]'&&
+ H.wrapLines('my very long video title here today',10,2).length===2&&
+ H.wrapLines('',10,2).length===0);
+ok('export icons exist',['phone','monitor','chat','camera','safeFrame','share','fileVideo'].every(n=>H.ICONS[n]));
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

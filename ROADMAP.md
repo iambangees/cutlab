@@ -92,6 +92,17 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   97/97 unit + 50/50 browser.
 - **Day 3 — Export presets + quality honesty.** TikTok/Reels/Shorts/YouTube/WhatsApp presets
   (aspect+res+bitrate), estimated file size, cover-frame picker (export JPG thumbnail).
+  ✅ **Done 2026-12-17.** Export modal: 8 preset cards (TikTok/Reels/Shorts 1080×1920,
+  YouTube 1920×1080, WhatsApp 720×1280 small-file, Feed 4:5, Square, Project format) each
+  with live estimated MB; Smaller/Balanced/Best quality + 24/30/60 fps; summary stats
+  (dims, estimate, format, target Mbps) with honest notes (realtime render, VBR variance,
+  WhatsApp >16MB warning, 60fps source warning); centre-crop warning + one-tap
+  "Edit in <aspect>" when preset and project aspects differ; cover picker (6 frame
+  thumbnails + scrub slider, platform safe-frame guide overlay, optional title with
+  top/centre/bottom placement, full-size JPG download); export progress with seconds
+  left + cancel; actual-vs-estimated size on completion; preset-named files; choices
+  remembered. Verified: 115/115 unit + 68/68 browser (incl. real WhatsApp-preset export,
+  cancel, cover JPG at 1080×1920, no-emoji modal scan, 360px no overflow).
 - **Day 4 — WebCodecs fast export (Mediabunny).** Frame-stepped render → VideoEncoder →
   MP4 mux, progress + cancel, MediaRecorder fallback, A/B speed readout. *Kills realtime wait.*
 - **Day 5 — Auto-captions v1.** Whisper tiny/base in worker (explicit download consent + size),

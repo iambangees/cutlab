@@ -3,7 +3,19 @@
 Bangees' own CapCut-style video editor — free/open-source browser tech only, no server, no watermark.
 Live: https://iambangees.github.io/cutlab/
 
-**Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM at 720p/1080p.
+**Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
+
+## Day 3 sprint — export presets + cover picker (2026-12-17)
+
+Export is now "where is it going?": TikTok / Reels / Shorts (1080×1920), YouTube
+(1920×1080), WhatsApp (720×1280, small file for Status/data), Feed 4:5, Square and
+Project format — each card shows the estimated file size before you render, with
+Smaller/Balanced/Best quality and 24/30/60 fps options. If the preset's shape
+differs from your project, CutLab warns about the centre-crop and offers one tap to
+edit in that shape first. The cover picker gives 6 frame choices plus a scrub slider,
+a platform safe-frame guide (where buttons/captions will cover your video), an
+optional cover title, and a full-size JPG download. Exports show seconds left, can be
+cancelled, and report actual vs estimated size. Choices are remembered.
 
 ## Day 2 sprint — beat markers + snap + auto-cut (2026-12-16)
 

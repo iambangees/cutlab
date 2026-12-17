@@ -112,7 +112,14 @@ var ICONS={
  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
  metronome:'<path d="M9.2 3.5h5.6l2.4 17H6.8Z"/><path d="M9.9 8h4.2"/><path d="M12 16.8 16.3 7.2"/><circle cx="12" cy="16.8" r="1.35"'+F+'/>',
  magnet:'<path d="M6 3.5v8a6 6 0 0 0 12 0v-8"/><path d="M6 3.5h4.5V9H6zM13.5 3.5H18V9h-4.5z"/>',
- lock:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><path d="M12 14.8v2.4"/>'
+ lock:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><path d="M12 14.8v2.4"/>',
+ phone:'<rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M10.8 5.2h2.4"/><path d="M12 18.2h.01" stroke-width="2.6"/>',
+ monitor:'<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9 20.5h6M12 17v3.5"/><path d="m10.2 8.2 4.6 2.6-4.6 2.6Z"'+F+'/>',
+ chat:'<path d="M20.5 11.8a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1.3-4.4a8.5 8.5 0 1 1 15.7-4.3Z"/><path d="M8.5 10.5h7M8.5 13.5h4.5"/>',
+ camera:'<path d="M4 8h2.6l1.7-2.5h7.4L17.4 8H20a1.5 1.5 0 0 1 1.5 1.5V19A1.5 1.5 0 0 1 20 20.5H4A1.5 1.5 0 0 1 2.5 19V9.5A1.5 1.5 0 0 1 4 8Z"/><circle cx="12" cy="13.5" r="3.6"/>',
+ safeFrame:'<path d="M4 8.5V5a1 1 0 0 1 1-1h3.5M15.5 4H19a1 1 0 0 1 1 1v3.5M20 15.5V19a1 1 0 0 1-1 1h-3.5M8.5 20H5a1 1 0 0 1-1-1v-3.5"/><rect x="8" y="8" width="8" height="8" rx="1.6" stroke-dasharray="2.4 2.2"/>',
+ share:'<circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="m8.3 10.8 6.9-4M8.3 13.2l6.9 4"/>',
+ fileVideo:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19"/><path d="m10.2 11.8 4.3 2.5-4.3 2.5Z"'+F+'/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -410,11 +417,115 @@ function splitClipsAtTimes(clips,times,uidFn,opts){
  return{clips:out,pieces:pieces,cuts:cuts};
 }
 
+/* ================= EXPORT PRESETS + COVER (Day 3) =================
+   Platform presets hide codec maths behind one tap, but stay honest:
+   real dimensions, target bitrate, estimated MB before rendering.
+   Safe zones are fractions of the frame the platform UI tends to
+   cover (buttons right, caption/name bottom) — guidance, not law. */
+var EXPORT_PRESETS=[
+ {id:'tiktok',name:'TikTok',icon:'phone',aspect:'9:16',w:1080,h:1920,videoBps:12000000,audioBps:128000,fps:30,
+  note:'Full-screen vertical. Keep faces and captions inside the safe frame.',
+  safe:{top:.08,right:.16,bottom:.22,left:.05}},
+ {id:'reels',name:'Instagram Reels',icon:'phone',aspect:'9:16',w:1080,h:1920,videoBps:12000000,audioBps:128000,fps:30,
+  note:'Full-screen vertical, same master as TikTok.',
+  safe:{top:.08,right:.16,bottom:.24,left:.05}},
+ {id:'shorts',name:'YouTube Shorts',icon:'phone',aspect:'9:16',w:1080,h:1920,videoBps:12000000,audioBps:128000,fps:30,
+  note:'Full-screen vertical. Shorts UI covers the bottom and right edge.',
+  safe:{top:.07,right:.15,bottom:.20,left:.05}},
+ {id:'youtube',name:'YouTube',icon:'monitor',aspect:'16:9',w:1920,h:1080,videoBps:14000000,audioBps:160000,fps:30,
+  note:'Landscape 1080p master for regular uploads.',safe:null},
+ {id:'whatsapp',name:'WhatsApp',icon:'chat',aspect:'9:16',w:720,h:1280,videoBps:2500000,audioBps:96000,fps:30,
+  note:'Small file that survives Status/chat sharing and weak data.',
+  safe:{top:.06,right:.08,bottom:.14,left:.05}},
+ {id:'feed',name:'Feed 4:5',icon:'image',aspect:'4:5',w:1080,h:1350,videoBps:10000000,audioBps:128000,fps:30,
+  note:'Tall feed post — takes more screen than square.',safe:null},
+ {id:'square',name:'Square 1:1',icon:'aspect',aspect:'1:1',w:1080,h:1080,videoBps:9000000,audioBps:128000,fps:30,
+  note:'Classic square for feeds and ads.',safe:null},
+ {id:'custom',name:'Project format',icon:'sliders',aspect:null,w:0,h:0,videoBps:0,audioBps:128000,fps:30,
+  note:'Exports in the aspect you are editing, at full size.',safe:null}
+];
+function exportPreset(id){for(var i=0;i<EXPORT_PRESETS.length;i++)if(EXPORT_PRESETS[i].id===id)return EXPORT_PRESETS[i];return EXPORT_PRESETS[0];}
+/* Dimensions for an aspect at a given long edge (even numbers). */
+function dimsForAspect(aspect,longEdge){
+ var parts=String(aspect||'9:16').split(':'),rw=+parts[0]||9,rh=+parts[1]||16,long=longEdge||1920;
+ var w,h;
+ if(rw>=rh){w=long;h=long*rh/rw;}else{h=long;w=long*rw/rh;}
+ return{w:Math.round(w/2)*2,h:Math.round(h/2)*2};
+}
+/* Resolve a preset against the project aspect (custom = project). */
+function resolveExportPreset(preset,projectAspect){
+ var p=Object.assign({},preset);
+ if(p.id==='custom'||!p.w){var d=dimsForAspect(projectAspect,1920);
+  p.w=d.w;p.h=d.h;p.aspect=projectAspect||'9:16';
+  p.videoBps=Math.round(p.w*p.h*30*0.16/100000)*100000;}
+ return p;
+}
+var QUALITY_LEVELS=[
+ {id:'small',name:'Smaller file',mult:.45,note:'Saves data, softer detail'},
+ {id:'balanced',name:'Balanced',mult:1,note:'Recommended for most posts'},
+ {id:'best',name:'Best quality',mult:1.6,note:'Biggest file, cleanest detail'}
+];
+function qualityLevel(id){for(var i=0;i<QUALITY_LEVELS.length;i++)if(QUALITY_LEVELS[i].id===id)return QUALITY_LEVELS[i];return QUALITY_LEVELS[1];}
+function effectiveBitrates(preset,qualityId,fps){
+ var q=qualityLevel(qualityId),f=fps||preset.fps||30;
+ var fpsMult=f>=60?1.4:(f<=24?0.85:1);
+ return{videoBps:Math.round(preset.videoBps*q.mult*fpsMult),
+  audioBps:preset.audioBps,fps:f};
+}
+/* Target-size estimate. MediaRecorder is variable-bitrate, so this is
+   a planning number ("about X MB"), never a promise. */
+function estimateExportBytes(preset,durationSec,qualityId,fps){
+ var b=effectiveBitrates(preset,qualityId,fps);
+ return Math.max(0,(b.videoBps+b.audioBps)*Math.max(0,durationSec||0)/8);
+}
+function formatBytes(bytes){
+ if(!(bytes>0))return '0 KB';
+ if(bytes<1024*1024)return Math.max(1,Math.round(bytes/1024))+' KB';
+ if(bytes<1024*1024*1024)return (bytes/1048576).toFixed(bytes<10*1048576?1:0)+' MB';
+ return (bytes/1073741824).toFixed(2)+' GB';
+}
+function slugifyName(name){
+ var s=String(name||'cutlab').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48);
+ return s||'cutlab';
+}
+function exportFileName(projectName,presetId,ext){
+ return slugifyName(projectName)+'-'+slugifyName(presetId)+'.'+String(ext||'mp4').replace(/^\./,'');
+}
+/* Evenly spaced cover candidates, inset from the very ends so the
+   first/last transition frames do not dominate the choices. */
+function coverTimes(durationSec,count){
+ var dur=Math.max(0,durationSec||0),n=Math.max(1,count||6);
+ if(dur<=0.2)return[0];
+ var inset=Math.min(0.4,dur*0.06),out=[];
+ for(var i=0;i<n;i++)out.push(n===1?dur/2:inset+(dur-2*inset)*i/(n-1));
+ return out;
+}
+/* Greedy word wrap for cover titles (maxChars from font size). */
+function wrapLines(text,maxChars,maxLines){
+ var words=String(text||'').trim().split(/\s+/).filter(Boolean);
+ if(!words.length)return[];
+ var lines=[],cur='';
+ words.forEach(function(w){
+  if(cur&&(cur+' '+w).length>maxChars){lines.push(cur);cur=w;}
+  else cur=cur?cur+' '+w:w;
+ });
+ if(cur)lines.push(cur);
+ if(maxLines&&lines.length>maxLines){
+  lines=lines.slice(0,maxLines);
+  lines[maxLines-1]=lines.slice(maxLines-1).join(' ').slice(0,Math.max(4,maxChars-1)).trim()+'…';
+ }
+ return lines;
+}
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
  rmsDb:rmsDb,detectSilences:detectSilences,applySilenceToClips:applySilenceToClips,
  mapTimelineTime:mapTimelineTime,remapRange:remapRange,SILENCE_PRESETS:SILENCE_PRESETS,
  onsetEnvelope:onsetEnvelope,detectBeats:detectBeats,selectBeatTimes:selectBeatTimes,
- gridBeats:gridBeats,tapTempoBpm:tapTempoBpm,splitClipsAtTimes:splitClipsAtTimes};
+ gridBeats:gridBeats,tapTempoBpm:tapTempoBpm,splitClipsAtTimes:splitClipsAtTimes,
+ EXPORT_PRESETS:EXPORT_PRESETS,exportPreset:exportPreset,dimsForAspect:dimsForAspect,
+ resolveExportPreset:resolveExportPreset,QUALITY_LEVELS:QUALITY_LEVELS,qualityLevel:qualityLevel,
+ effectiveBitrates:effectiveBitrates,estimateExportBytes:estimateExportBytes,formatBytes:formatBytes,
+ slugifyName:slugifyName,exportFileName:exportFileName,coverTimes:coverTimes,wrapLines:wrapLines};
 });

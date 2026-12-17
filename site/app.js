@@ -854,54 +854,250 @@ $('#beatWave').addEventListener('pointerdown',e=>{
  pause();playhead=H.clamp(a.start+frac*a.dur,0,total());
  render(playhead);syncMedia(playhead,false);renderBeatPanel();});
 
-/* ---------- export ---------- */
+/* ---------- export presets + cover picker (Day 3) ---------- */
 function pickMime(){const cands=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
  for(const m of cands)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return '';}
-$('#exportBtn').onclick=()=>{pause();const mime=pickMime();
+const expUI={preset:'tiktok',quality:'balanced',fps:30,coverTime:0.5,titleOn:false,titlePos:'bottom',showSafe:true,title:''};
+try{Object.assign(expUI,JSON.parse(localStorage.getItem('cutlab-export')||'{}'));}catch(e){}
+let exportCancel=false,coverToken=0,stripToken=0,coverQueue=Promise.resolve(),coverPreviewUrl=null;
+function saveExpUI(){try{localStorage.setItem('cutlab-export',JSON.stringify(
+ {preset:expUI.preset,quality:expUI.quality,fps:expUI.fps,titleOn:expUI.titleOn,titlePos:expUI.titlePos,showSafe:expUI.showSafe,title:expUI.title}));}catch(e){}}
+function resolvedPreset(){return H.resolveExportPreset(H.exportPreset(expUI.preset),project.aspect);}
+function exportEstimate(){return H.estimateExportBytes(resolvedPreset(),total(),expUI.quality,expUI.fps);}
+function enqueueCover(fn){coverQueue=coverQueue.then(fn,fn);return coverQueue;}
+
+$('#exportBtn').onclick=()=>{
+ pause();
+ if(!project.clips.length){toast('Add a clip first, then export','film');return;}
+ expUI.coverTime=H.clamp(playhead>0.05?playhead:Math.min(0.5,total()/2),0,Math.max(0,total()-0.05));
+ const mime=pickMime();
+ const cards=H.EXPORT_PRESETS.map(p0=>{
+  const p=H.resolveExportPreset(p0,project.aspect);
+  return '<button class="expPreset" data-preset="'+p.id+'" title="'+p.note+'">'+
+   '<span class="expPresetIcon">'+I(p.icon,20)+'</span>'+
+   '<span class="expPresetName">'+p.name+'</span>'+
+   '<span class="expPresetMeta">'+p.w+'×'+p.h+' · '+p.aspect+'</span>'+
+   '<span class="expPresetEst" data-est="'+p.id+'"></span></button>';}).join('');
+ const quality=H.QUALITY_LEVELS.map(q=>'<button data-quality="'+q.id+'" title="'+q.note+'">'+q.name+'</button>').join('');
  openModal('Export video',
-  '<div class="props"><label>Resolution</label><div class="chiprow" id="expRes">'+
-  '<button data-r="720" class="on">720p</button><button data-r="1080">1080p</button></div>'+
-  '<p class="note">Format: <b>'+(mime.includes('mp4')?'MP4':'WebM')+'</b> (what this browser supports). '+
-  'Export renders in <b>real time</b> — a '+H.fmtTime(total())+' video takes about that long. Keep this tab open.</p>'+
+  '<div class="props">'+
+  '<div class="propHead">'+I('share',15)+' Where is it going?</div>'+
+  '<div class="expGrid" id="expPresets">'+cards+'</div>'+
+  '<div class="grid2"><div><label>Quality</label><div class="chiprow" id="expQuality">'+quality+'</div></div>'+
+  '<div><label>Frame rate</label><div class="chiprow" id="expFps">'+
+  '<button data-fps="24">24 fps</button><button data-fps="30">30 fps</button><button data-fps="60">60 fps</button></div></div></div>'+
+  '<div id="expSummary"></div><div id="expCrop"></div>'+
+  '<div class="propHead">'+I('camera',15)+' Cover frame</div>'+
+  '<div class="coverWrap" id="coverWrap"><img id="coverImg" alt="Cover frame preview">'+
+  '<div id="safeOverlay" hidden><span>'+I('safeFrame',14)+' Safe frame</span></div></div>'+
+  '<label><span class="sliderLabel"><span>Cover moment</span><b id="coverTimeVal"></b></span>'+
+  '<input type="range" id="coverTime" min="0" step="0.05" aria-label="Cover frame time"></label>'+
+  '<div class="coverStrip" id="coverStrip" aria-label="Cover frame choices"></div>'+
+  '<label class="checkRow"><input type="checkbox" id="coverTitleOn"><span>Add a title on the cover</span></label>'+
+  '<div id="coverTitleRow" hidden><div class="row"><input id="coverTitle" placeholder="Cover title" maxlength="60" style="flex:1;min-width:0"></div>'+
+  '<div class="chiprow" id="coverTitlePos" style="margin-top:8px">'+
+  '<button data-pos="top">Top</button><button data-pos="center">Centre</button><button data-pos="bottom">Bottom</button></div></div>'+
+  '<label class="checkRow" id="safeRow"><input type="checkbox" id="coverSafe"><span><span class="safeIcon">'+I('safeFrame',15)+'</span> Show platform safe frame (guide only, not in the file)</span></label>'+
+  '<button class="ghost" id="downloadCover" style="width:100%">'+I('image',17)+' Download cover JPG</button>'+
+  '<p class="note">'+I('info',14)+'<span>Format: <b>'+(mime.includes('mp4')?'MP4':'WebM')+'</b> — what this browser can record. '+
+  'Export renders in <b>real time</b> (a '+H.fmtTime(total())+' video takes about that long), so keep this tab open. '+
+  'File size is an estimate; the recorder varies bitrate with motion.</span></p>'+
   '<button class="big" id="startExport">'+I('download',18)+' Start export</button>'+
-  '<progress id="expProg" value="0" max="100" hidden></progress><div id="expOut"></div></div>');
- let res=720;$$('#expRes button').forEach(b=>b.onclick=()=>{res=+b.dataset.r;$$('#expRes button').forEach(x=>x.classList.toggle('on',x===b));});
- $('#startExport').onclick=()=>runExport(res,mime);};
-async function runExport(res,mime){
- if(exporting)return;exporting=true;pause();
- const btn=$('#startExport'),prog=$('#expProg'),out=$('#expOut');
- btn.disabled=true;btn.innerHTML=I('timer',18)+' Rendering…';prog.hidden=false;
- const size=H.aspectSize(project.aspect,res);canvas.width=size.w;canvas.height=size.h;
- const stream=canvas.captureStream(30);
- /* audio mix */
+  '<progress id="expProg" value="0" max="100" hidden></progress>'+
+  '<div class="row" id="expProgRow" hidden><span class="note" id="expProgLabel" style="flex:1"></span>'+
+  '<button class="ghost" id="cancelExport">'+I('x',15)+' Cancel</button></div>'+
+  '<div id="expOut"></div></div>','wide');
+ const slider=$('#coverTime');slider.max=Math.max(0.1,total()-0.05);slider.value=expUI.coverTime;
+ $('#coverTitle').value=expUI.title||(/^Sample/.test(project.name)?'':project.name);
+ $('#coverTitle').placeholder=project.name||'Cover title';
+ $('#coverTitleOn').checked=expUI.titleOn;$('#coverSafe').checked=expUI.showSafe;
+ $$('#expPresets .expPreset').forEach(b=>b.onclick=()=>{expUI.preset=b.dataset.preset;saveExpUI();updateExportUI();buildCoverStrip();refreshCoverPreview();});
+ $$('#expQuality button').forEach(b=>b.onclick=()=>{expUI.quality=b.dataset.quality;saveExpUI();updateExportUI();});
+ $$('#expFps button').forEach(b=>b.onclick=()=>{expUI.fps=+b.dataset.fps;saveExpUI();updateExportUI();});
+ let coverDebounce=null;
+ slider.oninput=e=>{expUI.coverTime=+e.target.value;$('#coverTimeVal').textContent=H.fmtTime(expUI.coverTime);
+  markCoverStrip();clearTimeout(coverDebounce);coverDebounce=setTimeout(refreshCoverPreview,180);};
+ $('#coverTitleOn').onchange=e=>{expUI.titleOn=e.target.checked;saveExpUI();updateExportUI();refreshCoverPreview();};
+ $('#coverTitle').oninput=e=>{expUI.title=e.target.value;saveExpUI();clearTimeout(coverDebounce);coverDebounce=setTimeout(refreshCoverPreview,250);};
+ $$('#coverTitlePos button').forEach(b=>b.onclick=()=>{expUI.titlePos=b.dataset.pos;saveExpUI();updateExportUI();refreshCoverPreview();});
+ $('#coverSafe').onchange=e=>{expUI.showSafe=e.target.checked;saveExpUI();updateExportUI();};
+ $('#downloadCover').onclick=()=>downloadCover();
+ $('#startExport').onclick=()=>runExport(mime);
+ $('#cancelExport').onclick=()=>{exportCancel=true;};
+ updateExportUI();buildCoverStrip();refreshCoverPreview();};
+
+function updateExportUI(){
+ const p=resolvedPreset(),est=exportEstimate(),mime=pickMime();
+ $$('#expPresets .expPreset').forEach(b=>b.classList.toggle('on',b.dataset.preset===expUI.preset));
+ $$('#expPresets [data-est]').forEach(el=>{
+  const rp=H.resolveExportPreset(H.exportPreset(el.dataset.est),project.aspect);
+  el.textContent='≈ '+H.formatBytes(H.estimateExportBytes(rp,total(),expUI.quality,expUI.fps));});
+ $$('#expQuality button').forEach(b=>b.classList.toggle('on',b.dataset.quality===expUI.quality));
+ $$('#expFps button').forEach(b=>b.classList.toggle('on',+b.dataset.fps===expUI.fps));
+ $$('#coverTitlePos button').forEach(b=>b.classList.toggle('on',b.dataset.pos===expUI.titlePos));
+ $('#coverTitleRow').hidden=!expUI.titleOn;
+ $('#coverTimeVal').textContent=H.fmtTime(expUI.coverTime);
+ const bits=H.effectiveBitrates(p,expUI.quality,expUI.fps);
+ $('#expSummary').innerHTML='<div class="silStatGrid expStats">'+
+  '<div class="silStat"><b>'+p.w+'×'+p.h+'</b><span>'+p.aspect+' · '+expUI.fps+' fps</span></div>'+
+  '<div class="silStat hot"><b>≈ '+H.formatBytes(est)+'</b><span>Estimated file</span></div>'+
+  '<div class="silStat"><b>'+(mime.includes('mp4')?'MP4':'WebM')+'</b><span>'+(bits.videoBps/1e6).toFixed(1)+' Mbps target</span></div></div>'+
+  '<p class="note">'+I('info',14)+'<span>'+p.note+
+  (expUI.fps>=60?' 60 fps only helps if your source was shot at 60 fps, and it works the phone harder.':'')+
+  (p.id==='whatsapp'&&est>16*1048576?' This is over about 16 MB, so WhatsApp may still compress or trim it — try Smaller file.':'')+
+  '</span></p>';
+ const crop=$('#expCrop');
+ if(p.aspect!==project.aspect){
+  crop.innerHTML='<div class="expWarn">'+I('alert',17)+'<span>Your project is <b>'+project.aspect+
+   '</b>; '+p.name+' is <b>'+p.aspect+'</b>. Export will centre-crop to fill the frame — check the cover preview. '+
+   'To adjust text and framing first, match the preview:</span>'+
+   '<button class="ghost" id="matchAspect">'+I('aspect',15)+' Edit in '+p.aspect+'</button></div>';
+  $('#matchAspect').onclick=()=>{snapshot();project.aspect=p.aspect;applyAspect();refresh();save();
+   toast('Preview is now '+p.aspect+' — adjust, then export','aspect');updateExportUI();buildCoverStrip();refreshCoverPreview();};
+ }else crop.innerHTML='';
+ const wrap=$('#coverWrap');wrap.style.aspectRatio=p.w+' / '+p.h;
+ wrap.classList.toggle('landscape',p.w>p.h);
+ const safe=$('#safeOverlay');
+ if(p.safe&&expUI.showSafe){safe.hidden=false;
+  safe.style.top=(p.safe.top*100)+'%';safe.style.right=(p.safe.right*100)+'%';
+  safe.style.bottom=(p.safe.bottom*100)+'%';safe.style.left=(p.safe.left*100)+'%';
+ }else safe.hidden=true;
+ $('#safeRow').style.display=p.safe?'flex':'none';}
+
+/* Cover capture reuses the compositor on the main canvas (behind the
+   modal), then restores the editing preview. Serialised via a queue
+   so strip thumbnails, preview and download never fight over it. */
+function waitForSeek(t){
+ const at=H.clipAt(project.clips,t);
+ if(!at||at.clip.type!=='video')return Promise.resolve();
+ const m=mediaEls[at.clip.id];if(!m)return Promise.resolve();
+ const want=H.sourceTime(at.clip,at.local);
+ if(Math.abs(m.el.currentTime-want)<0.06&&m.el.readyState>=2)return Promise.resolve();
+ return new Promise(res=>{const done=()=>{clearTimeout(h);res();};
+  const h=setTimeout(done,700);
+  m.el.addEventListener('seeked',done,{once:true});});}
+async function captureFrameBlob(t,w,h,withTitle){
+ canvas.width=w;canvas.height=h;
+ syncMedia(t,false);await waitForSeek(t);render(t);
+ if(withTitle&&expUI.titleOn)drawCoverTitle(w,h);
+ return new Promise(res=>canvas.toBlob(res,'image/jpeg',0.92));}
+function restorePreview(){applyAspect();render(playhead);syncMedia(playhead,false);}
+function drawCoverTitle(w,h){
+ const input=$('#coverTitle');
+ const text=(input&&input.value.trim())||project.name||'';
+ if(!text)return;
+ const size=Math.round(w*0.085);
+ const lines=H.wrapLines(text,Math.max(8,Math.floor(w/(size*0.52))),3);
+ if(!lines.length)return;
+ const lineH=size*1.16,blockH=lines.length*lineH;
+ const cy=expUI.titlePos==='top'?h*0.15:expUI.titlePos==='center'?h*0.5:h*0.79;
+ ctx.save();
+ const bandTop=Math.max(0,cy-blockH/2-size*0.9),bandH=Math.min(h-bandTop,blockH+size*1.8);
+ const g=ctx.createLinearGradient(0,bandTop,0,bandTop+bandH);
+ g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(0.5,'rgba(0,0,0,.55)');g.addColorStop(1,'rgba(0,0,0,0)');
+ ctx.fillStyle=g;ctx.fillRect(0,bandTop,w,bandH);
+ ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.font='800 '+size+'px '+H.fontStack('montserrat');
+ ctx.lineJoin='round';ctx.lineWidth=Math.max(2,size*0.09);ctx.strokeStyle='rgba(8,8,18,.85)';
+ ctx.fillStyle='#ffffff';
+ lines.forEach((line,i)=>{const y=cy-blockH/2+lineH*(i+0.5);
+  ctx.strokeText(line,w/2,y);ctx.fillText(line,w/2,y);});
+ ctx.restore();}
+function refreshCoverPreview(){
+ const token=++coverToken;
+ return enqueueCover(async()=>{
+  const p=resolvedPreset();
+  const w=p.w>p.h?560:420,h=Math.round(w*p.h/p.w/2)*2;
+  const blob=await captureFrameBlob(expUI.coverTime,w,h,true);
+  restorePreview();
+  const img=$('#coverImg');if(!img||token!==coverToken||!blob)return;
+  if(coverPreviewUrl)URL.revokeObjectURL(coverPreviewUrl);
+  coverPreviewUrl=URL.createObjectURL(blob);img.src=coverPreviewUrl;});}
+function markCoverStrip(){
+ $$('#coverStrip .coverThumb').forEach(b=>
+  b.classList.toggle('on',Math.abs(+b.dataset.t-expUI.coverTime)<0.3));}
+function buildCoverStrip(){
+ const strip=$('#coverStrip');if(!strip)return;
+ const times=H.coverTimes(total(),6),token=++stripToken;
+ strip.innerHTML=times.map(t=>'<button class="coverThumb" data-t="'+t.toFixed(2)+'" title="Use frame at '+H.fmtTime(t)+'">'+
+  '<span>'+H.fmtTime(t)+'</span></button>').join('');
+ $$('#coverStrip .coverThumb').forEach(b=>b.onclick=()=>{
+  expUI.coverTime=+b.dataset.t;$('#coverTime').value=expUI.coverTime;
+  $('#coverTimeVal').textContent=H.fmtTime(expUI.coverTime);markCoverStrip();refreshCoverPreview();});
+ markCoverStrip();
+ enqueueCover(async()=>{
+  const p=resolvedPreset(),w=180,h=Math.round(w*p.h/p.w/2)*2;
+  for(const t of times){
+   if(token!==stripToken)return;
+   const blob=await captureFrameBlob(t,w,h,false);
+   const btn=strip.querySelector('[data-t="'+t.toFixed(2)+'"]');
+   if(btn&&blob){const img=document.createElement('img');img.alt='';
+    img.src=URL.createObjectURL(blob);btn.prepend(img);}}
+  restorePreview();});}
+async function downloadCover(){
+ const p=resolvedPreset();
+ const blob=await enqueueCover(async()=>{
+  const b=await captureFrameBlob(expUI.coverTime,p.w,p.h,true);restorePreview();return b;});
+ if(!blob){toast('Cover capture failed on this device','alert');return null;}
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;
+ a.download=H.exportFileName(project.name,'cover','jpg');a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),4000);
+ toast('Cover JPG saved — '+p.w+'×'+p.h,'camera');
+ return{size:blob.size,type:blob.type,w:p.w,h:p.h};}
+
+async function runExport(mime){
+ if(exporting)return;exporting=true;exportCancel=false;pause();
+ const p=resolvedPreset(),bits=H.effectiveBitrates(p,expUI.quality,expUI.fps);
+ const est=exportEstimate();
+ const btn=$('#startExport'),prog=$('#expProg'),out=$('#expOut'),
+  progRow=$('#expProgRow'),progLabel=$('#expProgLabel');
+ btn.disabled=true;btn.innerHTML=I('timer',18)+' Rendering…';
+ prog.hidden=false;prog.value=0;progRow.hidden=false;out.innerHTML='';
+ $('#modalClose').disabled=true;
+ canvas.width=p.w;canvas.height=p.h;
+ const stream=canvas.captureStream(expUI.fps);
  let ac=null,dest=null;
  try{ac=new (window.AudioContext||window.webkitAudioContext)();dest=ac.createMediaStreamDestination();
   const connect=el=>{if(!el._srcNode){el._srcNode=ac.createMediaElementSource(el);}el._srcNode.connect(dest);el._srcNode.connect(ac.destination);};
   project.audios.forEach(a=>{const m=mediaEls[a.id];if(m)connect(m.el);});
   project.clips.forEach(c=>{const m=mediaEls[c.id];if(m&&c.type==='video')connect(m.el);});
   dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}catch(e){/* video-only export */}
- const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:8000000}:undefined);
+ const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bits.videoBps,audioBitsPerSecond:bits.audioBps}:undefined);
  const chunks=[];rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
  const done=new Promise(r=>rec.onstop=r);
  const dur=total();playhead=0;render(0);syncMedia(0,true);rec.start(250);
  const t0=performance.now();
  await new Promise(resolve=>{function frame(now){const t=(now-t0)/1000;
-   if(t>=dur){resolve();return;}
-   playhead=t;render(t);syncMedia(t,true);prog.value=Math.round(t/dur*100);
+   if(exportCancel||t>=dur){resolve();return;}
+   playhead=t;render(t);syncMedia(t,true);
+   prog.value=Math.round(t/dur*100);
+   progLabel.textContent='Rendering '+H.fmtTime(t)+' of '+H.fmtTime(dur)+' — about '+Math.max(0,Math.ceil(dur-t))+'s left';
    requestAnimationFrame(frame);}requestAnimationFrame(frame);});
- syncMedia(dur,false);rec.stop();await done;
+ syncMedia(dur,false);if(rec.state!=='inactive')rec.stop();await done;
  if(ac)ac.close().catch(()=>{});
- const type=mime.includes('mp4')?'video/mp4':'video/webm';
- const blob=new Blob(chunks,{type});const url=URL.createObjectURL(blob);
- const ext=type.includes('mp4')?'mp4':'webm';
- out.innerHTML='<p style="display:flex;gap:8px;align-items:center">'+I('checkCircle',20)+' Done — '+(blob.size/1048576).toFixed(2)+' MB '+ext.toUpperCase()+'</p>'+
-  '<a href="'+url+'" download="cutlab-'+Date.now()+'.'+ext+'" style="text-decoration:none"><button class="big">'+I('download',18)+' Download video</button></a>'+
-  '<video src="'+url+'" controls style="width:100%;margin-top:12px;border-radius:12px"></video>';
+ progRow.hidden=true;$('#modalClose').disabled=false;
+ if(exportCancel){
+  out.innerHTML='<p class="note">'+I('info',14)+'<span>Export cancelled — nothing was saved. Your project is untouched.</span></p>';
+ }else{
+  const type=mime.includes('mp4')?'video/mp4':'video/webm';
+  const blob=new Blob(chunks,{type});const url=URL.createObjectURL(blob);
+  const ext=type.includes('mp4')?'mp4':'webm';
+  out.innerHTML='<p style="display:flex;gap:8px;align-items:center">'+I('checkCircle',20)+
+   ' Done — '+H.formatBytes(blob.size)+' '+ext.toUpperCase()+' for '+p.name+
+   ' <span class="note">(estimated ≈ '+H.formatBytes(est)+')</span></p>'+
+   '<a href="'+url+'" download="'+H.exportFileName(project.name,p.id,ext)+'" style="text-decoration:none">'+
+   '<button class="big">'+I('download',18)+' Download video</button></a>'+
+   '<button class="ghost" id="expCoverBtn" style="width:100%;margin-top:8px">'+I('camera',17)+' Download cover JPG too</button>'+
+   '<video src="'+url+'" controls style="width:100%;margin-top:12px;border-radius:12px"></video>';
+  const cb=$('#expCoverBtn');if(cb)cb.onclick=()=>downloadCover();}
  btn.disabled=false;btn.innerHTML=I('rotate',18)+' Export again';exporting=false;
  applyAspect();playhead=0;render(0);}
 
+
 /* ---------- projects modal ---------- */
-function openModal(title,html){$('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;$('#modal').hidden=false;}
+function openModal(title,html,cls){$('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;
+ document.querySelector('#modal .sheet').className='sheet'+(cls?' '+cls:'');$('#modal').hidden=false;}
 $('#modalClose').onclick=()=>$('#modal').hidden=true;
 $('#projectsBtn').onclick=async()=>{const list=(await kvGet('projects'))||[];
  openModal('Projects','<button class="big" id="newProj">'+I('filePlus',18)+' New project</button><div style="height:12px"></div>'+
@@ -949,6 +1145,7 @@ document.addEventListener('keydown',e=>{
   setPlayhead:t=>{playhead=t;render(t);},get playhead(){return playhead;},
   get playing(){return playing;},helpers:H,
   silence:{analyse:analyseSilence,apply:applySilence,state:()=>sil},
-  beats:{analyse:analyseBeats,autoCut:applyAutoCut,times:beatTimeList,state:()=>beatUI}};
+  beats:{analyse:analyseBeats,autoCut:applyAutoCut,times:beatTimeList,state:()=>beatUI},
+  exports:{state:()=>expUI,estimate:exportEstimate,preset:resolvedPreset,downloadCover}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();
