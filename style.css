@@ -198,3 +198,36 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
  #timeLabel{font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* export presets + cover picker (Day 3) */
+.sheet.wide{width:min(720px,96vw)}
+.expGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.expPreset{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:11px;min-height:86px;background:#171726;border-radius:13px}
+.expPreset:hover{border-color:#55557a;transform:translateY(-1px)}
+.expPreset.on{border-color:var(--accent2);background:linear-gradient(160deg,#2a1e4a,#1c1836);box-shadow:0 0 0 2px rgba(255,77,141,.35)}
+.expPresetIcon{color:#b79cff}.expPreset.on .expPresetIcon{color:#ff8db8}
+.expPresetName{font-weight:800;font-size:13.5px;line-height:1.25}
+.expPresetMeta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.expPresetEst{font-size:11.5px;font-weight:800;color:#7ee2a8;font-variant-numeric:tabular-nums}
+.expStats .silStat b{font-size:15px}
+.expWarn{display:flex;gap:9px;align-items:flex-start;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.45);border-radius:12px;padding:11px 12px;font-size:13px;line-height:1.5;color:#f5e3c0}
+.expWarn .ic{color:#fbbf24;margin-top:1px}
+.expWarn button{flex:none;min-height:38px}
+.coverWrap{position:relative;margin:0 auto;width:min(238px,68vw);border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.55)}
+.coverWrap.landscape{width:min(520px,100%)}
+.coverWrap img{display:block;width:100%;height:100%;object-fit:cover;min-height:120px}
+#safeOverlay{position:absolute;border:1.5px dashed rgba(126,226,168,.95);border-radius:8px;box-shadow:0 0 0 999px rgba(4,4,10,.42);pointer-events:none}
+#safeOverlay span{position:absolute;top:5px;left:5px;display:inline-flex;gap:4px;align-items:center;background:rgba(8,20,14,.82);color:#7ee2a8;font-size:10.5px;font-weight:800;letter-spacing:.04em;padding:3px 7px;border-radius:7px;text-transform:uppercase}
+.coverStrip{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+.coverThumb{position:relative;padding:0;min-height:64px;border-radius:10px;overflow:hidden;background:#171726;border:2px solid var(--line)}
+.coverThumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.coverThumb span{position:absolute;left:0;right:0;bottom:0;background:rgba(6,6,12,.72);color:#e8e8f4;font-size:10.5px;font-weight:700;padding:2px 0;font-variant-numeric:tabular-nums}
+.coverThumb.on{border-color:var(--accent2);box-shadow:0 0 0 2px rgba(255,77,141,.4)}
+.safeIcon{display:inline-block;vertical-align:-3px;color:#7ee2a8}
+@media(max-width:640px){
+ .expGrid{grid-template-columns:repeat(2,1fr)}
+ .coverStrip{grid-template-columns:repeat(3,1fr)}
+ .expWarn{flex-direction:column}
+}
+
+.props label.checkRow{flex-direction:row;align-items:center;font-size:13px;font-weight:400;color:#d8d8ea}
+#expFps button,#expQuality button{text-transform:none}
