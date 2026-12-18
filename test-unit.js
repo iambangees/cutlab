@@ -206,4 +206,27 @@ ok('wrapLines wraps + truncates',JSON.stringify(H.wrapLines('one two three four'
  H.wrapLines('',10,2).length===0);
 ok('export icons exist',['phone','monitor','chat','camera','safeFrame','share','fileVideo'].every(n=>H.ICONS[n]));
 
+/* Day 4: fast export maths */
+ok('export engines = auto/fast/realtime',H.EXPORT_ENGINES.length===3&&
+ ['auto','fast','realtime'].every(id=>H.exportEngine(id).id===id)&&H.exportEngine('nope').id==='auto');
+ok('frameCount exact grid',H.frameCount(9,30)===270&&H.frameCount(2,24)===48&&
+ H.frameCount(0.04,30)===2&&H.frameCount(0,30)===1&&H.frameCount(9.0,60)===540);
+ok('frameTime',H.frameTime(90,30)===3&&H.frameTime(0,30)===0);
+ok('pickFastCodec prefers MP4 avc+aac',(()=>{const p=H.pickFastCodec({avc:1,aac:1,vp9:1,opus:1},true);
+ return p.container==='mp4'&&p.video==='avc'&&p.audio==='aac'&&p.ext==='mp4';})());
+ok('pickFastCodec avc without aac + audio -> webm (never drop sound)',(()=>{const p=H.pickFastCodec({avc:1,aac:0,vp8:1,vp9:1,opus:1},true);
+ return p.container==='webm'&&p.video==='vp8'&&p.audio==='opus';})());
+ok('pickFastCodec avc video-only ok without aac',(()=>{const p=H.pickFastCodec({avc:1,aac:0},false);
+ return p.container==='mp4'&&p.audio===null;})());
+ok('pickFastCodec vp8 before vp9 (speed), vp9 fallback',H.pickFastCodec({vp8:1,vp9:1,opus:1},true).video==='vp8'&&H.pickFastCodec({vp9:1,opus:1},true).video==='vp9');
+ok('pickFastCodec none -> null',H.pickFastCodec({},true)===null&&H.pickFastCodec({avc:1},true)===null&&
+ H.pickFastCodec(null,false)===null);
+ok('exportSpeed + formatSpeed',Math.abs(H.exportSpeed(9,3)-3)<1e-9&&
+ H.formatSpeed(9,3)==='3.0x faster than realtime'&&H.formatSpeed(9,9)==='about realtime speed'&&
+ /slower/.test(H.formatSpeed(9,18))&&H.formatSpeed(0,1)==='');
+ok('clipStartTimes',JSON.stringify(H.clipStartTimes([{trimStart:0,trimEnd:3,speed:1},{trimStart:1,trimEnd:5,speed:2},{trimStart:0,trimEnd:2,speed:1}]))==='[0,3,5]');
+ok('keyframe frames at cuts only',H.isKeyframeFrame(0,30,[0,3,6])&&H.isKeyframeFrame(90,30,[0,3,6])&&
+ !H.isKeyframeFrame(45,30,[0,3,6])&&!H.isKeyframeFrame(91,30,[0,3,6]));
+ok('cpu + zap icons exist',!!H.ICONS.cpu&&!!H.ICONS.zap);
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

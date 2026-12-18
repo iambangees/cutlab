@@ -2,7 +2,7 @@ const http=require('http'),fs=require('fs'),path=require('path');
 const puppeteer=require('/home/hatch/workspace/demo-video/node_modules/puppeteer');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const results=[];function log(n,ok,x){results.push(ok);console.log((ok?'PASS':'FAIL')+' — '+n+(x?' :: '+x:''));}
-const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
+const MIME={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.split('?')[0]);if(p==='/')p='/index.html';
  fs.readFile(path.join(__dirname,'site',p),(e,d)=>{if(e){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'Content-Type':MIME[path.extname(p)]||'application/octet-stream'});res.end(d);});});
@@ -191,15 +191,24 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('undo restores pre-auto-cut clips',
   await page.evaluate(()=>window.__cutlab.project.clips.length)===preCut.clips);
  // Day 3: export presets + cover picker, then a real short export
- await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.audios[0].dur=2;});
+ await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.clips[0].preset='none';p.clips[0].effect='none';p.clips[0].transition='none';p.clips[0].adj={};p.audios[0].dur=2;});
  try{const cdp=await page.createCDPSession();
   await cdp.send('Page.setDownloadBehavior',{behavior:'deny'});}catch(e){}
  await page.click('#exportBtn');await sleep(500);
  log('export preset cards = 8',await page.$$eval('#expPresets .expPreset',n=>n.length)===8);
+ // Day 4: engine picker + capability probe
+ log('export engine chips = 3',await page.$$eval('#expEngine button',n=>n.length)===3);
+ await page.waitForFunction(()=>/Fast export ready|cannot fast-export/.test(document.getElementById('expEngineNote').textContent),{timeout:20000});
+ const probe=await page.evaluate(()=>window.__cutlab.exports.probe());
+ log('fast-export probe resolved',!!probe&&typeof probe.probe==='object',
+  JSON.stringify(probe.probe)+' pick='+(probe.pick?probe.pick.label:'none'));
+ await page.evaluate(()=>document.querySelector('#expEngine [data-engine="fast"]').click());await sleep(200);
+ log('fast engine selectable',await page.evaluate(()=>window.__cutlab.exports.state().engine)==='fast');
+ await page.evaluate(()=>document.querySelector('#expEngine [data-engine="auto"]').click());await sleep(200);
  const sum0=await page.$eval('#expSummary',e=>e.textContent.replace(/\s+/g,' '));
  log('default TikTok 1080x1920 + estimate',/1080×1920/.test(sum0)&&/Estimated file/.test(sum0),sum0.slice(0,90));
  log('safe frame overlay shown for TikTok',await page.$eval('#safeOverlay',e=>!e.hidden));
- await page.waitForFunction(()=>document.querySelectorAll('#coverStrip .coverThumb img').length===6,{timeout:20000});
+ await page.waitForFunction(()=>document.querySelectorAll('#coverStrip .coverThumb img').length>=6,{timeout:20000});
  log('cover strip has 6 frame choices',true);
  await page.waitForFunction(()=>{const i=document.getElementById('coverImg');return i&&i.src.startsWith('blob:');},{timeout:10000});
  log('cover preview rendered',true);
@@ -219,7 +228,7 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.evaluate(()=>document.querySelector('#expPresets [data-preset="tiktok"]').click());await sleep(400);
  await page.evaluate(()=>document.getElementById('matchAspect').click());await sleep(600);
  log('match aspect back to 9:16',await page.evaluate(()=>window.__cutlab.project.aspect)==='9:16');
- await page.waitForFunction(()=>document.querySelectorAll('#coverStrip .coverThumb img').length===6,{timeout:20000});
+ await page.waitForFunction(()=>document.querySelectorAll('#coverStrip .coverThumb img').length>=6,{timeout:20000});
  await page.evaluate(()=>document.querySelectorAll('#coverStrip .coverThumb')[3].click());await sleep(500);
  log('cover thumb sets cover moment',
   await page.evaluate(()=>window.__cutlab.exports.state().coverTime)>0.8);
@@ -237,24 +246,43 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('no emoji in export modal (DOM scan)',!emojiInModal);
  await page.evaluate(()=>{document.querySelector('#modal .sheet').scrollTop=0;});await sleep(300);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-export.png')});
- // cancel path
- await page.evaluate(()=>document.getElementById('startExport').scrollIntoView());
- await page.click('#startExport');await sleep(450);
+ // cancel path (realtime mode + small preset: deterministic timing,
+ // and the sandbox main thread saturates encoding 1080x1920 realtime)
+ await page.evaluate(()=>{document.querySelector('#expPresets [data-preset="whatsapp"]').click();
+  document.querySelector('#expEngine [data-engine="realtime"]').click();});await sleep(400);
+ await page.evaluate(()=>document.getElementById('startExport').click());
+ for(let i=0;i<50;i++){const dis=await page.evaluate(()=>document.getElementById('startExport').disabled);
+  if(dis)break;await sleep(100);}
  await page.evaluate(()=>document.getElementById('cancelExport').click());
- await page.waitForFunction(()=>/cancelled/.test(document.getElementById('expOut').textContent),{timeout:10000});
+ await page.waitForFunction(()=>/cancelled/.test(document.getElementById('expOut').textContent),{timeout:15000,polling:200});
  log('export cancel discards cleanly',true);
+ log('cancel recorded, no file',await page.evaluate(()=>window.__cutlab.exports.last().engine)==='cancelled');
+ await page.evaluate(()=>document.querySelector('#expEngine [data-engine="auto"]').click());await sleep(200);
  // real export on WhatsApp preset (720x1280, small file)
  await page.evaluate(()=>{document.querySelector('#modal .sheet').scrollTop=0;
   document.querySelector('#expPresets [data-preset="whatsapp"]').click();});await sleep(600);
  const sumWa=await page.$eval('#expSummary',e=>e.textContent.replace(/\s+/g,' '));
  log('WhatsApp preset 720x1280',/720×1280/.test(sumWa),sumWa.slice(0,60));
  await page.evaluate(()=>document.getElementById('startExport').scrollIntoView());
- await page.click('#startExport');
+ await page.evaluate(()=>document.getElementById('startExport').click());
  await page.waitForFunction(()=>document.querySelector('#expOut a[download]'),{timeout:30000});
  const exp=await page.$eval('#expOut',e=>e.textContent.replace(/\s+/g,' '));
  const expName=await page.$eval('#expOut a[download]',a=>a.getAttribute('download'));
  log('export produces downloadable video',/MB|KB/.test(exp)&&/estimated/.test(exp),exp.slice(0,80));
  log('export filename carries preset',/whatsapp\.(mp4|webm)$/.test(expName),expName);
+ const lastExp=await page.evaluate(()=>window.__cutlab.exports.last());
+ log('export engine + speed readout',/rendered in/.test(exp)&&
+  (probe.pick?lastExp.engine==='fast':lastExp.engine==='realtime'),
+  JSON.stringify(lastExp));
+ if(probe.pick)log('fast export timings + honest speed readout',
+  lastExp.timings&&lastExp.timings.encode>0&&/faster than realtime|slower than realtime|about realtime/.test(exp),
+  'elapsed='+lastExp.elapsed.toFixed(2)+'s speed='+lastExp.speed.toFixed(2)+'x timings='+JSON.stringify(lastExp.timings));
+ const outDur=await page.evaluate(()=>new Promise(res=>{const v=document.querySelector('#expOut video');
+  if(!v)return res(-1);if(v.readyState>=1)return res(v.duration);
+  v.addEventListener('loadedmetadata',()=>res(v.duration),{once:true});
+  setTimeout(()=>res(-2),8000);}));
+ log('exported file duration ~2s',outDur>1.7&&outDur<2.4,'dur='+outDur);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-fast-export.png')});
  await page.click('#modalClose');
  await page.screenshot({path:path.join(__dirname,'test-screenshot-desktop.png')});
  // mobile

@@ -105,6 +105,22 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   cancel, cover JPG at 1080×1920, no-emoji modal scan, 360px no overflow).
 - **Day 4 — WebCodecs fast export (Mediabunny).** Frame-stepped render → VideoEncoder →
   MP4 mux, progress + cancel, MediaRecorder fallback, A/B speed readout. *Kills realtime wait.*
+  ✅ **Done 2026-12-18.** Export engine picker (Auto/Fast/Realtime, remembered) with a live
+  capability probe at the chosen preset size; codec ladder MP4 (H.264+AAC) → WebM (VP8/VP9+Opus,
+  VP8 first — software VP9 can be slower than realtime), never dropping sound to go fast.
+  Frame-stepped compositor with exact source-frame seeks (incl. transition partner), keyframes
+  at every cut, offline audio mix (music offset/fades/volume + clip audio trim/speed/volume,
+  undecodable sources counted and reported), progress with speed multiple + ETA, cancel,
+  automatic realtime fallback with a plain note, and an honest A/B readout (rendered in Xs,
+  Nx faster/slower than realtime, advice when fast loses). Mediabunny 1.66.8 vendored
+  (MPL-2.0, licence shipped), lazy-loaded on first fast export (~200 KB gz, then SW-cached),
+  not precached. Bonus fixes found by tests: identity canvas filter skipped (8.2s→0.2s raster
+  on 60 frames in sandbox), cover-capture queue drained/blocked during export (was resizing
+  the canvas mid-export), stale cover-strip task double-thumbnail, toBlob stall fallback.
+  Verified: 127/127 unit + 75/75 browser (real fast export WebM VP8+Opus in headless Chromium —
+  no AAC there; MP4 path needs owner's phone proof, where hardware H.264+AAC is expected).
+  Sandbox software encode measured slower than realtime on a 2s clip (0.45x); the UI says so
+  plainly rather than promising speed it did not deliver.
 - **Day 5 — Auto-captions v1.** Whisper tiny/base in worker (explicit download consent + size),
   word timestamps → caption track with our 13 text presets, karaoke highlight, SRT/VTT export.
 - **Day 6 — Transcript editing.** Caption words as editable transcript; delete words = cut
