@@ -3,7 +3,7 @@ const H=window.CutHelpers,$=s=>document.querySelector(s),$$=s=>[...document.quer
 const I=(n,s)=>H.icon(n,s||20);
 function hydrateIcons(root){(root||document).querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=I(el.dataset.icon,+(el.dataset.iconSize||20));});}
 hydrateIcons();
-const canvas=$('#preview'),ctx=canvas.getContext('2d');
+const canvas=$('#preview'),ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});
 let project=null,playhead=0,playing=false,pxPerSec=46,sel={kind:'clip',id:null};
 let mediaEls={}; // id -> {el,type,url,thumb}
 let undoStack=[],redoStack=[],rafId=null,lastTs=0,exporting=false;
@@ -95,7 +95,8 @@ function drawSample(c,t,w,h){const hue=(c.hue+t*22)%360;
 function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
  opts=opts||{};
  ctx.save();ctx.globalAlpha=(c.opacity==null?1:c.opacity)*alpha;
- ctx.filter=H.filterString(c)+(opts.extraFilter?' '+opts.extraFilter:'');
+ const fs=H.filterString(c);
+ ctx.filter=(fs==='brightness(1.000) contrast(1.000) saturate(1.000)'&&!opts.extraFilter)?'none':fs+(opts.extraFilter?' '+opts.extraFilter:'');
  let zoom=(c.zoom||1)*(extraScale||1),ox=dx||0,oy=opts.dy||0;
  const prog=opts.dur?H.clamp(local/opts.dur,0,1):0;
  if(c.effect==='kenburns'&&!opts.noEffect){zoom*=1+prog*.18;ox+=(prog-.5)*w*.045;}
@@ -112,7 +113,7 @@ function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
  ctx.restore();
  const adj=c.adj||{};if(adj.vignette){const g=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.35,w/2,h/2,Math.max(w,h)*.75);
   g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,'+adj.vignette+')');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}}
-function render(t){
+function render(t,skipDom){
  const w=canvas.width,h=canvas.height;
  ctx.filter='none';ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
  const at=H.clipAt(project.clips,t);
@@ -151,9 +152,9 @@ function render(t){
    drawClip(nx,0,w,h,na,ns,ndx,{dur:H.clipDur(nx),extraFilter:nextra});
    if(mix.type==='flash'){ctx.fillStyle='rgba(255,255,255,'+(Math.sin(mix.p*Math.PI)*.92).toFixed(3)+')';ctx.fillRect(0,0,w,h);}}}
  for(const tx of project.texts){if(t<tx.start||t>tx.start+tx.dur)continue;drawText(tx,t,w,h);}
- $('#timeLabel').textContent=H.fmtTime(t)+' / '+H.fmtTime(total());
- const ph=$('#playhead');if(ph)ph.style.left=(56+t*pxPerSec)+'px';
- $('#stageHint').style.display=project.clips.length?'none':'flex';}
+ if(!skipDom){$('#timeLabel').textContent=H.fmtTime(t)+' / '+H.fmtTime(total());
+  const ph=$('#playhead');if(ph)ph.style.left=(56+t*pxPerSec)+'px';
+  $('#stageHint').style.display=project.clips.length?'none':'flex';}}
 function drawText(tx,t,w,h){
  const local=t-tx.start,a=H.textAnim(tx.anim,local,tx.dur);
  const st=H.textStyle(tx.style);
@@ -857,11 +858,12 @@ $('#beatWave').addEventListener('pointerdown',e=>{
 /* ---------- export presets + cover picker (Day 3) ---------- */
 function pickMime(){const cands=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
  for(const m of cands)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return '';}
-const expUI={preset:'tiktok',quality:'balanced',fps:30,coverTime:0.5,titleOn:false,titlePos:'bottom',showSafe:true,title:''};
+const expUI={preset:'tiktok',quality:'balanced',fps:30,engine:'auto',coverTime:0.5,titleOn:false,titlePos:'bottom',showSafe:true,title:''};
+let fastProbe=null,fastProbeKey='',lastExport=null;
 try{Object.assign(expUI,JSON.parse(localStorage.getItem('cutlab-export')||'{}'));}catch(e){}
 let exportCancel=false,coverToken=0,stripToken=0,coverQueue=Promise.resolve(),coverPreviewUrl=null;
 function saveExpUI(){try{localStorage.setItem('cutlab-export',JSON.stringify(
- {preset:expUI.preset,quality:expUI.quality,fps:expUI.fps,titleOn:expUI.titleOn,titlePos:expUI.titlePos,showSafe:expUI.showSafe,title:expUI.title}));}catch(e){}}
+ {preset:expUI.preset,quality:expUI.quality,fps:expUI.fps,engine:expUI.engine,titleOn:expUI.titleOn,titlePos:expUI.titlePos,showSafe:expUI.showSafe,title:expUI.title}));}catch(e){}}
 function resolvedPreset(){return H.resolveExportPreset(H.exportPreset(expUI.preset),project.aspect);}
 function exportEstimate(){return H.estimateExportBytes(resolvedPreset(),total(),expUI.quality,expUI.fps);}
 function enqueueCover(fn){coverQueue=coverQueue.then(fn,fn);return coverQueue;}
@@ -886,6 +888,8 @@ $('#exportBtn').onclick=()=>{
   '<div class="grid2"><div><label>Quality</label><div class="chiprow" id="expQuality">'+quality+'</div></div>'+
   '<div><label>Frame rate</label><div class="chiprow" id="expFps">'+
   '<button data-fps="24">24 fps</button><button data-fps="30">30 fps</button><button data-fps="60">60 fps</button></div></div></div>'+
+  '<div><label>Export engine</label><div class="chiprow" id="expEngine">'+H.EXPORT_ENGINES.map(e=>'<button data-engine="'+e.id+'" title="'+e.note+'">'+I(e.icon,15)+' '+e.name+'</button>').join('')+'</div></div>'+
+  '<div id="expEngineNote"></div>'+
   '<div id="expSummary"></div><div id="expCrop"></div>'+
   '<div class="propHead">'+I('camera',15)+' Cover frame</div>'+
   '<div class="coverWrap" id="coverWrap"><img id="coverImg" alt="Cover frame preview">'+
@@ -899,9 +903,7 @@ $('#exportBtn').onclick=()=>{
   '<button data-pos="top">Top</button><button data-pos="center">Centre</button><button data-pos="bottom">Bottom</button></div></div>'+
   '<label class="checkRow" id="safeRow"><input type="checkbox" id="coverSafe"><span><span class="safeIcon">'+I('safeFrame',15)+'</span> Show platform safe frame (guide only, not in the file)</span></label>'+
   '<button class="ghost" id="downloadCover" style="width:100%">'+I('image',17)+' Download cover JPG</button>'+
-  '<p class="note">'+I('info',14)+'<span>Format: <b>'+(mime.includes('mp4')?'MP4':'WebM')+'</b> — what this browser can record. '+
-  'Export renders in <b>real time</b> (a '+H.fmtTime(total())+' video takes about that long), so keep this tab open. '+
-  'File size is an estimate; the recorder varies bitrate with motion.</span></p>'+
+  '<p class="note" id="expNote"></p>'+
   '<button class="big" id="startExport">'+I('download',18)+' Start export</button>'+
   '<progress id="expProg" value="0" max="100" hidden></progress>'+
   '<div class="row" id="expProgRow" hidden><span class="note" id="expProgLabel" style="flex:1"></span>'+
@@ -911,9 +913,10 @@ $('#exportBtn').onclick=()=>{
  $('#coverTitle').value=expUI.title||(/^Sample/.test(project.name)?'':project.name);
  $('#coverTitle').placeholder=project.name||'Cover title';
  $('#coverTitleOn').checked=expUI.titleOn;$('#coverSafe').checked=expUI.showSafe;
- $$('#expPresets .expPreset').forEach(b=>b.onclick=()=>{expUI.preset=b.dataset.preset;saveExpUI();updateExportUI();buildCoverStrip();refreshCoverPreview();});
+ $$('#expPresets .expPreset').forEach(b=>b.onclick=()=>{expUI.preset=b.dataset.preset;saveExpUI();updateExportUI();buildCoverStrip();refreshCoverPreview();probeFastExport();});
  $$('#expQuality button').forEach(b=>b.onclick=()=>{expUI.quality=b.dataset.quality;saveExpUI();updateExportUI();});
- $$('#expFps button').forEach(b=>b.onclick=()=>{expUI.fps=+b.dataset.fps;saveExpUI();updateExportUI();});
+ $$('#expFps button').forEach(b=>b.onclick=()=>{expUI.fps=+b.dataset.fps;saveExpUI();updateExportUI();probeFastExport();});
+ $$('#expEngine button').forEach(b=>b.onclick=()=>{expUI.engine=b.dataset.engine;saveExpUI();updateExportUI();});
  let coverDebounce=null;
  slider.oninput=e=>{expUI.coverTime=+e.target.value;$('#coverTimeVal').textContent=H.fmtTime(expUI.coverTime);
   markCoverStrip();clearTimeout(coverDebounce);coverDebounce=setTimeout(refreshCoverPreview,180);};
@@ -924,7 +927,7 @@ $('#exportBtn').onclick=()=>{
  $('#downloadCover').onclick=()=>downloadCover();
  $('#startExport').onclick=()=>runExport(mime);
  $('#cancelExport').onclick=()=>{exportCancel=true;};
- updateExportUI();buildCoverStrip();refreshCoverPreview();};
+ updateExportUI();buildCoverStrip();refreshCoverPreview();probeFastExport();};
 
 function updateExportUI(){
  const p=resolvedPreset(),est=exportEstimate(),mime=pickMime();
@@ -934,6 +937,7 @@ function updateExportUI(){
   el.textContent='≈ '+H.formatBytes(H.estimateExportBytes(rp,total(),expUI.quality,expUI.fps));});
  $$('#expQuality button').forEach(b=>b.classList.toggle('on',b.dataset.quality===expUI.quality));
  $$('#expFps button').forEach(b=>b.classList.toggle('on',+b.dataset.fps===expUI.fps));
+ $$('#expEngine button').forEach(b=>b.classList.toggle('on',b.dataset.engine===expUI.engine));
  $$('#coverTitlePos button').forEach(b=>b.classList.toggle('on',b.dataset.pos===expUI.titlePos));
  $('#coverTitleRow').hidden=!expUI.titleOn;
  $('#coverTimeVal').textContent=H.fmtTime(expUI.coverTime);
@@ -941,7 +945,7 @@ function updateExportUI(){
  $('#expSummary').innerHTML='<div class="silStatGrid expStats">'+
   '<div class="silStat"><b>'+p.w+'×'+p.h+'</b><span>'+p.aspect+' · '+expUI.fps+' fps</span></div>'+
   '<div class="silStat hot"><b>≈ '+H.formatBytes(est)+'</b><span>Estimated file</span></div>'+
-  '<div class="silStat"><b>'+(mime.includes('mp4')?'MP4':'WebM')+'</b><span>'+(bits.videoBps/1e6).toFixed(1)+' Mbps target</span></div></div>'+
+  '<div class="silStat"><b>'+exportFormatLabel(mime)+'</b><span>'+(bits.videoBps/1e6).toFixed(1)+' Mbps target</span></div></div>'+
   '<p class="note">'+I('info',14)+'<span>'+p.note+
   (expUI.fps>=60?' 60 fps only helps if your source was shot at 60 fps, and it works the phone harder.':'')+
   (p.id==='whatsapp'&&est>16*1048576?' This is over about 16 MB, so WhatsApp may still compress or trim it — try Smaller file.':'')+
@@ -962,7 +966,14 @@ function updateExportUI(){
   safe.style.top=(p.safe.top*100)+'%';safe.style.right=(p.safe.right*100)+'%';
   safe.style.bottom=(p.safe.bottom*100)+'%';safe.style.left=(p.safe.left*100)+'%';
  }else safe.hidden=true;
- $('#safeRow').style.display=p.safe?'flex':'none';}
+ $('#safeRow').style.display=p.safe?'flex':'none';
+ const en=$('#expEngineNote'),note=$('#expNote');
+ if(en){const pick=fastProbe&&fastProbe.pick;
+  if(expUI.engine==='realtime')en.innerHTML='<p class="note">'+I('timer',14)+'<span>Realtime mode plays the video through once while recording — a '+H.fmtTime(total())+' video takes about that long. Works on almost every browser.</span></p>';
+  else if(!fastProbe)en.innerHTML='<p class="note">'+I('cpu',14)+'<span>Checking whether this device can fast-export…</span></p>';
+  else if(pick)en.innerHTML='<p class="note">'+I('zap',14)+'<span><b>Fast export ready:</b> '+pick.label+' via WebCodecs — renders frame by frame, usually much faster than realtime, with exact frame timing. First use loads the encoder engine (about 200 KB, then cached).</span></p>';
+  else en.innerHTML='<p class="note">'+I('alert',14)+'<span>This device/browser cannot fast-export '+(fastProbe.hasAudio?'with sound ':'')+'at '+p.w+'×'+p.h+' (no usable WebCodecs encoder), so export will use realtime mode. Nothing is lost — it just takes as long as the video.</span></p>';}
+ if(note)note.innerHTML=I('info',14)+'<span>File size is an estimate; bitrate varies with motion. Keep this tab open while exporting. Sound is mixed from your music and clip audio; anything that cannot be decoded is reported, never silently dropped.</span>';}
 
 /* Cover capture reuses the compositor on the main canvas (behind the
    modal), then restores the editing preview. Serialised via a queue
@@ -976,11 +987,22 @@ function waitForSeek(t){
  return new Promise(res=>{const done=()=>{clearTimeout(h);res();};
   const h=setTimeout(done,700);
   m.el.addEventListener('seeked',done,{once:true});});}
+function canvasBlob(type,quality){
+ /* toBlob callbacks can stall in some WebViews; never let the cover
+    queue hang on one — fall back to a data URL after 1.5s. */
+ return new Promise(res=>{
+  let done=false;
+  const finish=b=>{if(!done){done=true;res(b);}};
+  const h=setTimeout(async()=>{
+   try{const r=await fetch(canvas.toDataURL(type,quality));finish(await r.blob());}
+   catch(e){finish(null);}},1500);
+  try{canvas.toBlob(b=>{clearTimeout(h);finish(b);},type,quality);}
+  catch(e){clearTimeout(h);finish(null);}});}
 async function captureFrameBlob(t,w,h,withTitle){
  canvas.width=w;canvas.height=h;
- syncMedia(t,false);await waitForSeek(t);render(t);
+ syncMedia(t,false);await waitForSeek(t);render(t,true);
  if(withTitle&&expUI.titleOn)drawCoverTitle(w,h);
- return new Promise(res=>canvas.toBlob(res,'image/jpeg',0.92));}
+ return canvasBlob('image/jpeg',0.92);}
 function restorePreview(){applyAspect();render(playhead);syncMedia(playhead,false);}
 function drawCoverTitle(w,h){
  const input=$('#coverTitle');
@@ -1004,6 +1026,7 @@ function drawCoverTitle(w,h){
   ctx.strokeText(line,w/2,y);ctx.fillText(line,w/2,y);});
  ctx.restore();}
 function refreshCoverPreview(){
+ if(exporting)return Promise.resolve();
  const token=++coverToken;
  return enqueueCover(async()=>{
   const p=resolvedPreset();
@@ -1017,7 +1040,7 @@ function markCoverStrip(){
  $$('#coverStrip .coverThumb').forEach(b=>
   b.classList.toggle('on',Math.abs(+b.dataset.t-expUI.coverTime)<0.3));}
 function buildCoverStrip(){
- const strip=$('#coverStrip');if(!strip)return;
+ const strip=$('#coverStrip');if(!strip||exporting)return;
  const times=H.coverTimes(total(),6),token=++stripToken;
  strip.innerHTML=times.map(t=>'<button class="coverThumb" data-t="'+t.toFixed(2)+'" title="Use frame at '+H.fmtTime(t)+'">'+
   '<span>'+H.fmtTime(t)+'</span></button>').join('');
@@ -1028,13 +1051,15 @@ function buildCoverStrip(){
  enqueueCover(async()=>{
   const p=resolvedPreset(),w=180,h=Math.round(w*p.h/p.w/2)*2;
   for(const t of times){
-   if(token!==stripToken)return;
+   if(token!==stripToken){restorePreview();return;}
    const blob=await captureFrameBlob(t,w,h,false);
+   if(token!==stripToken){restorePreview();return;}
    const btn=strip.querySelector('[data-t="'+t.toFixed(2)+'"]');
-   if(btn&&blob){const img=document.createElement('img');img.alt='';
+   if(btn&&blob&&!btn.querySelector('img')){const img=document.createElement('img');img.alt='';
     img.src=URL.createObjectURL(blob);btn.prepend(img);}}
   restorePreview();});}
 async function downloadCover(){
+ if(exporting){toast('Wait for the export to finish first','timer');return null;}
  const p=resolvedPreset();
  const blob=await enqueueCover(async()=>{
   const b=await captureFrameBlob(expUI.coverTime,p.w,p.h,true);restorePreview();return b;});
@@ -1046,15 +1071,165 @@ async function downloadCover(){
  toast('Cover JPG saved — '+p.w+'×'+p.h,'camera');
  return{size:blob.size,type:blob.type,w:p.w,h:p.h};}
 
-async function runExport(mime){
- if(exporting)return;exporting=true;exportCancel=false;pause();
+/* ---------- fast export: WebCodecs + Mediabunny (Day 4) ----------
+   Frame-stepped render: seek each source to the exact frame, draw the
+   compositor, hand the canvas to a hardware encoder, mux to MP4/WebM.
+   Audio is mixed offline (music fades + clip audio) and encoded once.
+   Any failure falls back to realtime recording with a plain note —
+   except cancel, which always means cancel. */
+function projectHasAudio(){return project.audios.length>0||project.clips.some(c=>c.type==='video'&&(c.volume==null||c.volume>0));}
+function exportFormatLabel(mime){
+ const pick=fastProbe&&fastProbe.pick;
+ if(expUI.engine!=='realtime'&&pick)return pick.ext.toUpperCase();
+ return mime.includes('mp4')?'MP4':'WebM';}
+async function probeConfig(kind,codec,extra){
+ try{
+  const api=kind==='video'?window.VideoEncoder:window.AudioEncoder;
+  if(!api||!api.isConfigSupported)return false;
+  const r=await api.isConfigSupported(Object.assign({codec:codec},extra));
+  return !!(r&&r.supported);
+ }catch(e){return false;}}
+async function probeFastExport(){
  const p=resolvedPreset(),bits=H.effectiveBitrates(p,expUI.quality,expUI.fps);
- const est=exportEstimate();
- const btn=$('#startExport'),prog=$('#expProg'),out=$('#expOut'),
-  progRow=$('#expProgRow'),progLabel=$('#expProgLabel');
- btn.disabled=true;btn.innerHTML=I('timer',18)+' Rendering…';
- prog.hidden=false;prog.value=0;progRow.hidden=false;out.innerHTML='';
- $('#modalClose').disabled=true;
+ const hasAudio=projectHasAudio();
+ const key=[p.w,p.h,expUI.fps,bits.videoBps,hasAudio].join('x');
+ if(key===fastProbeKey&&fastProbe)return fastProbe;
+ fastProbeKey=key;
+ const vBase={width:p.w,height:p.h,bitrate:bits.videoBps,framerate:expUI.fps};
+ const aBase={sampleRate:48000,numberOfChannels:2,bitrate:bits.audioBps};
+ const avcStrings=['avc1.64002a','avc1.4d402a','avc1.42002a','avc1.640033'];
+ let avc=false;
+ for(const c of avcStrings){if(await probeConfig('video',c,vBase)){avc=true;break;}}
+ const probe={avc:avc,
+  aac:await probeConfig('audio','mp4a.40.2',aBase),
+  vp9:await probeConfig('video','vp09.00.10.08',vBase),
+  vp8:await probeConfig('video','vp8',vBase),
+  opus:await probeConfig('audio','opus',aBase)};
+ fastProbe={probe:probe,hasAudio:hasAudio,pick:H.pickFastCodec(probe,hasAudio)};
+ if($('#expEngineNote'))updateExportUI();
+ return fastProbe;}
+let mediabunnyPromise=null;
+function loadMediabunny(){
+ if(!mediabunnyPromise)mediabunnyPromise=import('./mediabunny.mjs');
+ return mediabunnyPromise;}
+async function decodeBlobAudio(oc,id){
+ const blob=await blobGet(id);if(!blob)return null;
+ return oc.decodeAudioData(await blob.arrayBuffer());}
+/* Offline mix: music tracks (offset, fades, volume) + video clip audio
+   (trim, speed, volume) rendered to one stereo buffer. Sources that
+   fail to decode are counted and reported, never silently dropped. */
+async function buildAudioMix(dur){
+ const sr=48000;
+ if(dur>900)throw new Error('Video is over 15 minutes — fast export audio mix would need too much memory');
+ const oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(dur*sr)),sr);
+ let sources=0,skipped=0;
+ for(const a of project.audios){
+  try{const buf=await decodeBlobAudio(oc,a.id);if(!buf){skipped++;continue;}
+   const src=oc.createBufferSource();src.buffer=buf;
+   const g=oc.createGain();const vol=H.clamp(a.volume==null?1:a.volume,0,1);
+   const t0=Math.max(0,a.start),fi=a.fadeIn||0,fo=a.fadeOut||0;
+   g.gain.setValueAtTime(fi>0?0:vol,t0);
+   if(fi>0)g.gain.linearRampToValueAtTime(vol,t0+Math.min(fi,a.dur));
+   if(fo>0){g.gain.setValueAtTime(vol,Math.max(t0,t0+a.dur-fo));
+    g.gain.linearRampToValueAtTime(0,t0+a.dur);}
+   src.connect(g).connect(oc.destination);
+   src.start(t0,a.offset||0,a.dur);sources++;
+  }catch(e){skipped++;}}
+ let acc=0;
+ for(const c of project.clips){
+  const cd=H.clipDur(c),start=acc;acc+=cd;
+  if(c.type!=='video'||(c.volume!=null&&c.volume<=0))continue;
+  try{const buf=await decodeBlobAudio(oc,c.id);
+   if(!buf||!buf.length){continue;} /* video with no audio track: normal, not a skip */
+   const src=oc.createBufferSource();src.buffer=buf;src.playbackRate.value=c.speed||1;
+   const g=oc.createGain();g.gain.value=H.clamp(c.volume==null?1:c.volume,0,1);
+   src.connect(g).connect(oc.destination);
+   src.start(start,c.trimStart,cd*(c.speed||1));sources++;
+  }catch(e){/* undecodable clip audio (often: no audio track) — realtime keeps it if present */
+   skipped++;}}
+ if(!sources)return{buffer:null,sources:0,skipped:skipped};
+ return{buffer:await oc.startRendering(),sources:sources,skipped:skipped};}
+function seekElement(el,want){
+ if(Math.abs(el.currentTime-want)<0.002&&el.readyState>=2)return Promise.resolve();
+ return new Promise(res=>{
+  const done=()=>{clearTimeout(h);el.removeEventListener('seeked',done);res();};
+  const h=setTimeout(done,1200);
+  el.addEventListener('seeked',done);
+  try{el.currentTime=want;}catch(e){done();}});}
+/* Position every video element the compositor will draw at time t
+   (current clip + transition partner) on its exact source frame. */
+async function seekFrameSources(t){
+ const at=H.clipAt(project.clips,t);if(!at)return;
+ const jobs=[];
+ const m=mediaEls[at.clip.id];
+ if(at.clip.type==='video'&&m){m.el.pause();jobs.push(seekElement(m.el,H.sourceTime(at.clip,at.local)));}
+ const mix=H.transitionMix(at.local,at.dur,at.clip.transition);
+ const nx=mix&&project.clips[at.index+1];
+ if(nx&&nx.type==='video'){const nm=mediaEls[nx.id];
+  if(nm){nm.el.pause();jobs.push(seekElement(nm.el,nx.trimStart));}}
+ await Promise.all(jobs);}
+async function runExportFast(p,bits,prog,progLabel){
+ const timings={};let mark=performance.now();
+ const MB=await loadMediabunny();timings.load=(performance.now()-mark)/1000;mark=performance.now();
+ const dur=total(),fps=expUI.fps,frames=H.frameCount(dur,fps);
+ progLabel.textContent='Mixing audio…';
+ const mix=await buildAudioMix(dur);timings.mix=(performance.now()-mark)/1000;mark=performance.now();
+ const hasAudio=!!mix.buffer;
+ /* exact probe through the library that will encode */
+ const probe={
+  avc:await MB.canEncodeVideo('avc',{width:p.w,height:p.h,quality:new MB.Quality({bitrate:bits.videoBps}),frameRate:fps}).catch(()=>false),
+  aac:await MB.canEncodeAudio('aac',{numberOfChannels:2,sampleRate:48000,quality:new MB.Quality({bitrate:bits.audioBps})}).catch(()=>false),
+  vp9:await MB.canEncodeVideo('vp9',{width:p.w,height:p.h,quality:new MB.Quality({bitrate:bits.videoBps}),frameRate:fps}).catch(()=>false),
+  vp8:await MB.canEncodeVideo('vp8',{width:p.w,height:p.h,quality:new MB.Quality({bitrate:bits.videoBps}),frameRate:fps}).catch(()=>false),
+  opus:await MB.canEncodeAudio('opus',{numberOfChannels:2,sampleRate:48000,quality:new MB.Quality({bitrate:bits.audioBps})}).catch(()=>false)};
+ const pick=H.pickFastCodec(probe,hasAudio);timings.probe=(performance.now()-mark)/1000;mark=performance.now();
+ if(!pick)throw new Error('No WebCodecs encoder for '+(hasAudio?'video+sound':'video')+' at '+p.w+'×'+p.h+' on this device');
+ canvas.width=p.w;canvas.height=p.h;
+ const output=new MB.Output({
+  format:pick.container==='mp4'?new MB.Mp4OutputFormat({fastStart:'in-memory'}):new MB.WebMOutputFormat(),
+  target:new MB.BufferTarget()});
+ const videoSource=new MB.CanvasSource(canvas,{
+  codec:pick.video,quality:new MB.Quality({bitrate:bits.videoBps}),keyFrameInterval:2});
+ output.addVideoTrack(videoSource,{frameRate:fps});
+ let audioSource=null;
+ if(hasAudio){audioSource=new MB.AudioBufferSource({
+   codec:pick.audio,quality:new MB.Quality({bitrate:bits.audioBps})});
+  output.addAudioTrack(audioSource);}
+ output.setMetadataTags({title:project.name,artist:'Bangees',comment:'Made with CutLab'});
+ await output.start();timings.start=(performance.now()-mark)/1000;mark=performance.now();
+ const starts=H.clipStartTimes(project.clips);
+ const t0=performance.now();
+ try{
+  /* Audio add runs concurrently with the frame loop: awaiting it first
+     stalls on muxer interleaving backpressure (measured 17s vs 1s). */
+  const audioDone=audioSource?audioSource.add(mix.buffer):Promise.resolve();
+  audioDone.catch(()=>{}); /* surfaced after the loop */
+  for(let i=0;i<frames;i++){
+   if(exportCancel){await output.cancel().catch(()=>{});const e=new Error('cancelled');e.cancelled=true;throw e;}
+   const t=Math.min(H.frameTime(i,fps),Math.max(0,dur-0.001));
+   await seekFrameSources(t);
+   playhead=t;render(t,true);
+   await videoSource.add(H.frameTime(i,fps),1/fps,
+    H.isKeyframeFrame(i,fps,starts)?{keyFrame:true}:undefined);
+   if(i%5===0||i===frames-1){
+    const done=(i+1)/frames,elapsed=(performance.now()-t0)/1000;
+    prog.value=Math.round(done*100);
+    const speed=elapsed>0.2?H.formatSpeed(dur*done,elapsed):'';
+    const eta=done>0.02?Math.max(0,Math.ceil(elapsed/done-elapsed)):null;
+    progLabel.textContent='Fast rendering frame '+(i+1)+' of '+frames+
+     (speed?' · '+speed:'')+(eta!=null?' · about '+eta+'s left':'');}
+  }
+  await audioDone;
+  await output.finalize();
+ }catch(e){
+  if(!e.cancelled)await output.cancel().catch(()=>{});
+  throw e;}
+ const buffer=output.target.buffer;
+ if(!buffer||!buffer.byteLength)throw new Error('Encoder produced an empty file');
+ timings.encode=(performance.now()-mark)/1000;
+ return{blob:new Blob([buffer],{type:pick.mime}),ext:pick.ext,timings:timings,
+  engine:'fast',label:'Fast · '+pick.label,skippedAudio:mix.skipped};}
+async function runExportRealtime(mime,p,bits,prog,progLabel){
  canvas.width=p.w;canvas.height=p.h;
  const stream=canvas.captureStream(expUI.fps);
  let ac=null,dest=null;
@@ -1072,27 +1247,70 @@ async function runExport(mime){
    if(exportCancel||t>=dur){resolve();return;}
    playhead=t;render(t);syncMedia(t,true);
    prog.value=Math.round(t/dur*100);
-   progLabel.textContent='Rendering '+H.fmtTime(t)+' of '+H.fmtTime(dur)+' — about '+Math.max(0,Math.ceil(dur-t))+'s left';
+   progLabel.textContent='Realtime rendering '+H.fmtTime(t)+' of '+H.fmtTime(dur)+' — about '+Math.max(0,Math.ceil(dur-t))+'s left';
    requestAnimationFrame(frame);}requestAnimationFrame(frame);});
  syncMedia(dur,false);if(rec.state!=='inactive')rec.stop();await done;
  if(ac)ac.close().catch(()=>{});
- progRow.hidden=true;$('#modalClose').disabled=false;
- if(exportCancel){
-  out.innerHTML='<p class="note">'+I('info',14)+'<span>Export cancelled — nothing was saved. Your project is untouched.</span></p>';
- }else{
-  const type=mime.includes('mp4')?'video/mp4':'video/webm';
-  const blob=new Blob(chunks,{type});const url=URL.createObjectURL(blob);
-  const ext=type.includes('mp4')?'mp4':'webm';
-  out.innerHTML='<p style="display:flex;gap:8px;align-items:center">'+I('checkCircle',20)+
-   ' Done — '+H.formatBytes(blob.size)+' '+ext.toUpperCase()+' for '+p.name+
+ if(exportCancel){const e=new Error('cancelled');e.cancelled=true;throw e;}
+ const type=mime.includes('mp4')?'video/mp4':'video/webm';
+ return{blob:new Blob(chunks,{type}),ext:type.includes('mp4')?'mp4':'webm',
+  engine:'realtime',label:'Realtime · '+(type.includes('mp4')?'MP4':'WebM'),skippedAudio:0};}
+async function runExport(mime){
+ if(exporting)return;exporting=true;exportCancel=false;pause();
+ const p=resolvedPreset(),bits=H.effectiveBitrates(p,expUI.quality,expUI.fps);
+ const est=exportEstimate(),dur=total();
+ const btn=$('#startExport'),prog=$('#expProg'),out=$('#expOut'),
+  progRow=$('#expProgRow'),progLabel=$('#expProgLabel');
+ btn.disabled=true;btn.innerHTML=I('timer',18)+' Rendering…';
+ prog.hidden=false;prog.value=0;progRow.hidden=false;out.innerHTML='';
+ $('#modalClose').disabled=true;
+ progLabel.textContent='Preparing…';
+ await enqueueCover(async()=>{}); /* drain cover captures: they resize the canvas */
+ if(exportCancel)progLabel.textContent='Cancelling…';
+ const t0=performance.now();
+ let result=null,fallbackNote='';
+ try{
+  if(expUI.engine!=='realtime'){
+   progLabel.textContent='Checking fast export on this device…';
+   const probed=await probeFastExport();
+   if(probed.pick){
+    try{result=await runExportFast(p,bits,prog,progLabel);}
+    catch(e){
+     if(e.cancelled)throw e;
+     fallbackNote='Fast export hit a snag ('+(e.message||e)+'), so this export used realtime mode instead.';
+     prog.value=0;}}
+   else fallbackNote='Fast export is not available on this device at '+p.w+'×'+p.h+', so this export used realtime mode.';
+  }
+  if(!result)result=await runExportRealtime(mime,p,bits,prog,progLabel);
+  const elapsed=(performance.now()-t0)/1000;
+  lastExport={engine:result.engine,ext:result.ext,size:result.blob.size,
+   elapsed:elapsed,duration:dur,speed:H.exportSpeed(dur,elapsed),
+   skippedAudio:result.skippedAudio||0,fallback:!!fallbackNote,timings:result.timings||null};
+  const url=URL.createObjectURL(result.blob);
+  out.innerHTML='<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+I('checkCircle',20)+
+   ' Done — '+H.formatBytes(result.blob.size)+' '+result.ext.toUpperCase()+' for '+p.name+
    ' <span class="note">(estimated ≈ '+H.formatBytes(est)+')</span></p>'+
-   '<a href="'+url+'" download="'+H.exportFileName(project.name,p.id,ext)+'" style="text-decoration:none">'+
+   '<p class="note">'+I(result.engine==='fast'?'zap':'timer',14)+'<span>'+result.label+
+   ' · rendered in '+elapsed.toFixed(1)+'s for a '+H.fmtTime(dur)+' video'+
+   (H.formatSpeed(dur,elapsed)?' — '+H.formatSpeed(dur,elapsed):'')+'.</span></p>'+
+   (fallbackNote?'<p class="note">'+I('info',14)+'<span>'+fallbackNote+'</span></p>':'')+
+   (result.engine==='fast'&&elapsed>dur?'<p class="note">'+I('info',14)+'<span>Fast mode was slower than realtime here — heavy filters/text on this device. Realtime mode may be quicker for this project.</span></p>':'')+
+   (result.skippedAudio?'<p class="note">'+I('alert',14)+'<span>'+result.skippedAudio+' audio source(s) could not be decoded for the fast mix and are not in this file. Realtime mode keeps them if the browser can play them.</span></p>':'')+
+   '<a href="'+url+'" download="'+H.exportFileName(project.name,p.id,result.ext)+'" style="text-decoration:none">'+
    '<button class="big">'+I('download',18)+' Download video</button></a>'+
    '<button class="ghost" id="expCoverBtn" style="width:100%;margin-top:8px">'+I('camera',17)+' Download cover JPG too</button>'+
    '<video src="'+url+'" controls style="width:100%;margin-top:12px;border-radius:12px"></video>';
-  const cb=$('#expCoverBtn');if(cb)cb.onclick=()=>downloadCover();}
+  const cb=$('#expCoverBtn');if(cb)cb.onclick=()=>downloadCover();
+ }catch(e){
+  if(e.cancelled){
+   lastExport={engine:'cancelled',duration:dur};
+   out.innerHTML='<p class="note">'+I('info',14)+'<span>Export cancelled — nothing was saved. Your project is untouched.</span></p>';
+  }else{
+   out.innerHTML='<p class="note">'+I('alert',14)+'<span>Export failed: '+(e.message||e)+'. Try Realtime mode, or a smaller preset.</span></p>';
+  }}
+ progRow.hidden=true;$('#modalClose').disabled=false;
  btn.disabled=false;btn.innerHTML=I('rotate',18)+' Export again';exporting=false;
- applyAspect();playhead=0;render(0);}
+ applyAspect();playhead=0;render(0);syncMedia(0,false);}
 
 
 /* ---------- projects modal ---------- */
@@ -1146,6 +1364,6 @@ document.addEventListener('keydown',e=>{
   get playing(){return playing;},helpers:H,
   silence:{analyse:analyseSilence,apply:applySilence,state:()=>sil},
   beats:{analyse:analyseBeats,autoCut:applyAutoCut,times:beatTimeList,state:()=>beatUI},
-  exports:{state:()=>expUI,estimate:exportEstimate,preset:resolvedPreset,downloadCover}};
+  exports:{state:()=>expUI,estimate:exportEstimate,preset:resolvedPreset,downloadCover,probe:probeFastExport,last:()=>lastExport}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();

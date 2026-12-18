@@ -93,6 +93,7 @@ var ICONS={
  star:'<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/>',
  heart:'<path d="M12 20.3S4 15.4 4 9.6A4.4 4.4 0 0 1 12 6.7a4.4 4.4 0 0 1 8 2.9c0 5.8-8 10.7-8 10.7Z"/>',
  zap:'<path d="M13 2.8 4.8 13.5H11L9.8 21.2 18 10.5h-6.2Z"/>',
+ cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4" rx="1"/><path d="M9 6V3.5M15 6V3.5M9 20.5V18M15 20.5V18M6 9H3.5M6 15H3.5M20.5 9H18M20.5 15H18"/>',
  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7"/>',
  contrast:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z"'+F+'/>',
  droplet:'<path d="M12 3.2s6.2 6.8 6.2 11a6.2 6.2 0 0 1-12.4 0c0-4.2 6.2-11 6.2-11Z"/>',
@@ -517,6 +518,55 @@ function wrapLines(text,maxChars,maxLines){
  return lines;
 }
 
+/* ================= FAST EXPORT (Day 4) =================
+   WebCodecs frame-stepped encode + Mediabunny mux. Pure maths here:
+   frame grid, codec ladder choice from probe results, speed readout.
+   Codec ladder: MP4 (AVC+AAC) first — plays everywhere — then WebM
+   (VP9/VP8+Opus). Audio codec may be null (video-only) only when the
+   project has no audio; if it has audio and no audio codec encodes,
+   fast export is refused so sound is never silently dropped. */
+var EXPORT_ENGINES=[
+ {id:'auto',name:'Auto',icon:'wand',note:'Fast when this device can, realtime otherwise'},
+ {id:'fast',name:'Fast',icon:'zap',note:'WebCodecs hardware encode, faster than realtime'},
+ {id:'realtime',name:'Realtime',icon:'timer',note:'Compatibility mode: plays through once while recording'}
+];
+function exportEngine(id){for(var i=0;i<EXPORT_ENGINES.length;i++)if(EXPORT_ENGINES[i].id===id)return EXPORT_ENGINES[i];return EXPORT_ENGINES[0];}
+function frameCount(durationSec,fps){return Math.max(1,Math.ceil(Math.max(0,durationSec||0)*(fps||30)-1e-6));}
+function frameTime(i,fps){return i/(fps||30);}
+/* probe: {avc,aac,vp9,vp8,opus} booleans from isConfigSupported. */
+function pickFastCodec(probe,hasAudio){
+ probe=probe||{};
+ if(probe.avc&&(!hasAudio||probe.aac))
+  return{container:'mp4',ext:'mp4',mime:'video/mp4',video:'avc',audio:hasAudio?'aac':null,label:'MP4 · H.264'+(hasAudio?' + AAC':'')};
+ var v=probe.vp8?'vp8':(probe.vp9?'vp9':null); /* VP8 before VP9: software VP9 encode can be slower than realtime; speed is the point */
+ if(v&&(!hasAudio||probe.opus))
+  return{container:'webm',ext:'webm',mime:'video/webm',video:v,audio:hasAudio?'opus':null,
+   label:'WebM · '+(v==='vp9'?'VP9':'VP8')+(hasAudio?' + Opus':'')};
+ return null;
+}
+function exportSpeed(durationSec,elapsedSec){
+ if(!(durationSec>0)||!(elapsedSec>0))return 0;
+ return durationSec/elapsedSec;
+}
+function formatSpeed(durationSec,elapsedSec){
+ var x=exportSpeed(durationSec,elapsedSec);
+ if(!x)return '';
+ if(x>=1.05)return x.toFixed(x>=10?0:1)+'x faster than realtime';
+ if(x<=0.95)return 'slower than realtime on this device';
+ return 'about realtime speed';
+}
+/* Clip start times (timeline seconds) — keyframes land here so the
+   exported file seeks cleanly at every cut. */
+function clipStartTimes(clips){
+ var out=[],acc=0;
+ (clips||[]).forEach(function(c){out.push(acc);acc+=clipDur(c);});
+ return out;
+}
+function isKeyframeFrame(i,fps,starts){
+ var t=frameTime(i,fps);
+ return (starts||[]).some(function(s){return Math.abs(s-t)<0.5/(fps||30);});
+}
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -527,5 +577,8 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  EXPORT_PRESETS:EXPORT_PRESETS,exportPreset:exportPreset,dimsForAspect:dimsForAspect,
  resolveExportPreset:resolveExportPreset,QUALITY_LEVELS:QUALITY_LEVELS,qualityLevel:qualityLevel,
  effectiveBitrates:effectiveBitrates,estimateExportBytes:estimateExportBytes,formatBytes:formatBytes,
- slugifyName:slugifyName,exportFileName:exportFileName,coverTimes:coverTimes,wrapLines:wrapLines};
+ slugifyName:slugifyName,exportFileName:exportFileName,coverTimes:coverTimes,wrapLines:wrapLines,
+ EXPORT_ENGINES:EXPORT_ENGINES,exportEngine:exportEngine,frameCount:frameCount,frameTime:frameTime,
+ pickFastCodec:pickFastCodec,exportSpeed:exportSpeed,formatSpeed:formatSpeed,
+ clipStartTimes:clipStartTimes,isKeyframeFrame:isKeyframeFrame};
 });
