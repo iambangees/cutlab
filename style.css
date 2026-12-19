@@ -231,3 +231,21 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 
 .props label.checkRow{flex-direction:row;align-items:center;font-size:13px;font-weight:400;color:#d8d8ea}
 #expFps button,#expQuality button{text-transform:none}
+
+/* tools: auto-captions (Day 5) */
+.capTile{background:linear-gradient(135deg,#0ea5a4,#22d3ee);box-shadow:0 8px 22px rgba(14,165,164,.35)}
+.segmented.three{grid-template-columns:1fr 1fr 1fr}
+#capGenerate{background:linear-gradient(135deg,#0d9488,#0891b2);box-shadow:0 6px 20px rgba(13,148,136,.35)}
+#capProgress progress{width:100%}
+#capEditor{display:flex;flex-direction:column;gap:11px}
+#capEditor:empty{display:none}
+#capStyles{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:190px;overflow-y:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:#33334a transparent}
+#capCues{display:flex;flex-direction:column;gap:6px;max-height:264px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#33334a transparent}
+.cueRow{display:flex;align-items:center;gap:7px;background:#171726;border:1px solid var(--lineSoft);border-radius:11px;padding:6px 8px}
+.cueRow.active{border-color:#14b8a6;box-shadow:0 0 0 2px rgba(20,184,166,.3)}
+.cueRow .cueTime{flex:none;padding:6px 8px;min-height:38px;font-size:11.5px;font-variant-numeric:tabular-nums;color:#7ee2d8;background:transparent;border-color:transparent}
+.cueRow input{flex:1;min-width:0;min-height:40px;padding:8px 10px;font-size:13.5px}
+.cueRow .cueDel{flex:none;padding:8px;min-height:40px;min-width:40px;color:var(--muted)}
+.cueRow .cueDel:hover{color:#ff8db8;border-color:var(--accent2)}
+.tclip.caption{background:linear-gradient(135deg,#0f766e,#155e75)}
+.tclip.caption .cap{bottom:50%;transform:translateY(50%);text-align:center}

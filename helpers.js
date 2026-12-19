@@ -120,6 +120,9 @@ var ICONS={
  camera:'<path d="M4 8h2.6l1.7-2.5h7.4L17.4 8H20a1.5 1.5 0 0 1 1.5 1.5V19A1.5 1.5 0 0 1 20 20.5H4A1.5 1.5 0 0 1 2.5 19V9.5A1.5 1.5 0 0 1 4 8Z"/><circle cx="12" cy="13.5" r="3.6"/>',
  safeFrame:'<path d="M4 8.5V5a1 1 0 0 1 1-1h3.5M15.5 4H19a1 1 0 0 1 1 1v3.5M20 15.5V19a1 1 0 0 1-1 1h-3.5M8.5 20H5a1 1 0 0 1-1-1v-3.5"/><rect x="8" y="8" width="8" height="8" rx="1.6" stroke-dasharray="2.4 2.2"/>',
  share:'<circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="m8.3 10.8 6.9-4M8.3 13.2l6.9 4"/>',
+ captions:'<rect x="2.8" y="5" width="18.4" height="14" rx="2.6"/><path d="M6.2 10.2h5.4M13.4 10.2h4.4M6.2 14h8.2M16.2 14h1.6" stroke-width="2.1"/>',
+ languages:'<path d="M4 5.5h8M8 3.5v2c0 3.8-2.2 7.3-4.8 9.4M5.8 8.2c1.2 2.6 3.4 4.9 6 6.3"/><path d="m12.8 20.5 3.9-9.5 3.9 9.5M14.4 17h4.6"/>',
+ fileText:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19M8.5 13h7M8.5 16.5h5"/>',
  fileVideo:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19"/><path d="m10.2 11.8 4.3 2.5-4.3 2.5Z"'+F+'/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
@@ -567,6 +570,190 @@ function isKeyframeFrame(i,fps,starts){
  return (starts||[]).some(function(s){return Math.abs(s-t)<0.5/(fps||30);});
 }
 
+/* ================= AUTO-CAPTIONS (Day 5) =================
+   Whisper (Transformers.js, on-device) returns word chunks when the
+   model supports alignment, segment chunks otherwise. Pure maths
+   here normalises either into timed words, groups them into readable
+   cues, and serialises/parses SRT + WebVTT. Word times spread from a
+   segment are proportional to word length — good enough for karaoke
+   highlighting, and labelled approximate in the UI. */
+var CAPTION_MODELS=[
+ {id:'tiny',name:'Tiny',modelId:'onnx-community/whisper-tiny.en',sizeMB:41,
+  note:'Fastest, smallest download. Clear speech, quiet rooms.'},
+ {id:'base',name:'Base',modelId:'onnx-community/whisper-base.en',sizeMB:77,
+  note:'Better with accents and background noise. Slower on weak phones.'}
+];
+function captionModel(id){for(var i=0;i<CAPTION_MODELS.length;i++)if(CAPTION_MODELS[i].id===id)return CAPTION_MODELS[i];return CAPTION_MODELS[0];}
+var CAPTION_POSITIONS=[
+ {id:'bottom',name:'Bottom',y:.83},{id:'lower',name:'Lower third',y:.72},
+ {id:'center',name:'Centre',y:.5},{id:'top',name:'Top',y:.14}
+];
+function captionPosition(id){for(var i=0;i<CAPTION_POSITIONS.length;i++)if(CAPTION_POSITIONS[i].id===id)return CAPTION_POSITIONS[i];return CAPTION_POSITIONS[0];}
+function cleanCaptionWord(w){return String(w||'').replace(/\s+/g,' ').trim();}
+/* Spread a segment's words across [start,end] by character length. */
+function spreadWords(text,start,end){
+ var parts=String(text||'').trim().split(/\s+/).filter(Boolean);
+ if(!parts.length)return[];
+ var weights=parts.map(function(w){return w.length+1;});
+ var totalW=weights.reduce(function(a,b){return a+b;},0);
+ var dur=Math.max(0.1,end-start),t=start,out=[];
+ parts.forEach(function(w,i){
+  var d=dur*weights[i]/totalW;
+  out.push({w:w,start:t,end:i===parts.length-1?end:t+d});t+=d;});
+ return out;
+}
+/* result: {text, chunks:[{text,timestamp:[s,e]}]} from Transformers.js.
+   opts: {duration, offset} — offset shifts onto the timeline.
+   Returns {words, wordTimed} wordTimed=false when times were spread. */
+function normalizeTranscript(result,opts){
+ opts=opts||{};var offset=opts.offset||0;
+ var chunks=(result&&result.chunks)||[];
+ var words=[],wordTimed=false;
+ if(chunks.length){
+  var singleWordChunks=chunks.filter(function(c){
+   return cleanCaptionWord(c.text).split(' ').length<=2;}).length;
+  wordTimed=singleWordChunks>=Math.max(2,chunks.length*0.7);
+  chunks.forEach(function(c){
+   var ts=c.timestamp||[0,null];
+   var s=Math.max(0,ts[0]==null?0:ts[0]);
+   var e=ts[1]==null?s+0.6:Math.max(s+0.05,ts[1]);
+   var text=cleanCaptionWord(c.text);
+   if(!text)return;
+   if(wordTimed&&text.split(' ').length<=2){
+    words.push({w:text,start:s+offset,end:e+offset});
+   }else{
+    spreadWords(text,s,e).forEach(function(w){
+     words.push({w:w.w,start:w.start+offset,end:w.end+offset});});
+   }
+  });
+ }else if(result&&cleanCaptionWord(result.text)){
+  var dur=opts.duration||Math.max(2,cleanCaptionWord(result.text).split(' ').length*0.4);
+  words=spreadWords(result.text,0,dur).map(function(w){
+   return{w:w.w,start:w.start+offset,end:w.end+offset};});
+ }
+ /* merge punctuation-only tokens into the previous word, sort, clamp */
+ var merged=[];
+ words.forEach(function(w){
+  if(/^[^\p{L}\p{N}]+$/u.test(w.w)&&merged.length){
+   merged[merged.length-1].w+=w.w;
+   merged[merged.length-1].end=Math.max(merged[merged.length-1].end,w.end);
+  }else merged.push({w:w.w,start:w.start,end:Math.max(w.end,w.start+0.05)});
+ });
+ merged.sort(function(a,b){return a.start-b.start;});
+ return{words:merged,wordTimed:wordTimed};
+}
+/* Group timed words into cues: break on word count, char count,
+   duration, long pauses, and sentence ends. */
+function groupCaptionWords(words,opts){
+ opts=opts||{};
+ var maxWords=opts.maxWords||6,maxChars=opts.maxChars||42;
+ var maxDur=opts.maxDur||3.2,maxGap=opts.maxGap==null?0.7:opts.maxGap;
+ var cues=[],cur=[];
+ function flush(){
+  if(!cur.length)return;
+  cues.push({start:cur[0].start,end:Math.max(cur[cur.length-1].end,cur[0].start+0.4),
+   text:cur.map(function(w){return w.w;}).join(' '),
+   words:cur.map(function(w){return{w:w.w,start:w.start,end:w.end};})});
+  cur=[];
+ }
+ (words||[]).forEach(function(w){
+  if(cur.length){
+   var prev=cur[cur.length-1];
+   var chars=cur.map(function(x){return x.w;}).join(' ').length+1+w.w.length;
+   if(cur.length>=maxWords||chars>maxChars||w.end-cur[0].start>maxDur||
+      w.start-prev.end>maxGap||/[.!?…]["')\]]?$/.test(prev.w))flush();
+  }
+  cur.push(w);
+ });
+ flush();
+ /* no cue flashes by: extend short cues into following silence */
+ cues.forEach(function(c,i){
+  var next=cues[i+1];
+  if(c.end-c.start<0.9)c.end=Math.min(c.start+0.9,next?next.start-0.02:c.start+0.9);
+  if(c.end<=c.start)c.end=c.start+0.4;
+ });
+ return cues;
+}
+function regroupCues(cues,opts){
+ var words=[];
+ (cues||[]).forEach(function(c){
+  if(c.words&&c.words.length)c.words.forEach(function(w){words.push(w);});
+  else spreadWords(c.text,c.start,c.end).forEach(function(w){words.push(w);});
+ });
+ return groupCaptionWords(words,opts);
+}
+function captionAt(cues,t){
+ if(!cues)return null;
+ for(var i=0;i<cues.length;i++)
+  if(t>=cues[i].start&&t<=cues[i].end)return{cue:cues[i],index:i};
+ return null;
+}
+function shiftCues(cues,delta){
+ return (cues||[]).map(function(c){
+  var n=Object.assign({},c,{start:Math.max(0,c.start+delta),end:Math.max(0.05,c.end+delta)});
+  if(c.words)n.words=c.words.map(function(w){
+   return{w:w.w,start:Math.max(0,w.start+delta),end:Math.max(0.05,w.end+delta)};});
+  return n;});
+}
+function srtTime(sec,sep){
+ sec=Math.max(0,sec||0);
+ var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=Math.floor(sec%60);
+ var ms=Math.round((sec-Math.floor(sec))*1000);
+ if(ms===1000){ms=0;s+=1;}
+ return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+
+  String(s).padStart(2,'0')+sep+String(ms).padStart(3,'0');
+}
+function cuesToSrt(cues){
+ return (cues||[]).map(function(c,i){
+  return (i+1)+'\n'+srtTime(c.start,',')+' --> '+srtTime(c.end,',')+'\n'+c.text;
+ }).join('\n\n')+((cues||[]).length?'\n':'');
+}
+function cuesToVtt(cues){
+ return 'WEBVTT\n\n'+(cues||[]).map(function(c){
+  return srtTime(c.start,'.')+' --> '+srtTime(c.end,'.')+'\n'+c.text;
+ }).join('\n\n')+((cues||[]).length?'\n':'');
+}
+function parseSubtitleTime(str){
+ var m=String(str||'').trim().match(/(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/);
+ if(!m)return null;
+ return (+(m[1]||0))*3600+(+m[2])*60+(+m[3])+(+m[4].padEnd(3,'0'))/1000;
+}
+/* Parse SRT or WebVTT text into cues (tags stripped, words spread). */
+function parseSubtitles(text){
+ var raw=String(text||'').replace(/\r\n?/g,'\n').replace(/^WEBVTT.*\n/,'');
+ var blocks=raw.split(/\n\s*\n/),cues=[];
+ blocks.forEach(function(b){
+  var lines=b.split('\n').map(function(l){return l.trim();}).filter(Boolean);
+  var ti=lines.findIndex(function(l){return l.indexOf('-->')>=0;});
+  if(ti<0)return;
+  var parts=lines[ti].split('-->');
+  var start=parseSubtitleTime(parts[0]),end=parseSubtitleTime(parts[1]);
+  if(start==null||end==null||end<=start)return;
+  var body=lines.slice(ti+1).join(' ')
+   .replace(/<[^>]+>/g,'').replace(/\{[^}]+\}/g,'')
+   .replace(/\s+/g,' ').trim();
+  if(!body)return;
+  cues.push({start:start,end:end,text:body,words:spreadWords(body,start,end)});
+ });
+ cues.sort(function(a,b){return a.start-b.start;});
+ return cues;
+}
+/* Linear resample (mono) — Whisper wants 16kHz; speed-adjusted clip
+   audio is resampled so transcript times land on the timeline. */
+function resampleLinear(samples,fromRate,toRate){
+ if(!samples||!samples.length||!(fromRate>0)||!(toRate>0))return new Float32Array(0);
+ if(fromRate===toRate)return Float32Array.from(samples);
+ var n=Math.max(1,Math.round(samples.length*toRate/fromRate));
+ var out=new Float32Array(n),ratio=fromRate/toRate;
+ for(var i=0;i<n;i++){
+  var pos=i*ratio,i0=Math.floor(pos),frac=pos-i0;
+  var a=samples[Math.min(i0,samples.length-1)];
+  var b=samples[Math.min(i0+1,samples.length-1)];
+  out[i]=a+(b-a)*frac;
+ }
+ return out;
+}
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -580,5 +767,12 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  slugifyName:slugifyName,exportFileName:exportFileName,coverTimes:coverTimes,wrapLines:wrapLines,
  EXPORT_ENGINES:EXPORT_ENGINES,exportEngine:exportEngine,frameCount:frameCount,frameTime:frameTime,
  pickFastCodec:pickFastCodec,exportSpeed:exportSpeed,formatSpeed:formatSpeed,
- clipStartTimes:clipStartTimes,isKeyframeFrame:isKeyframeFrame};
+ clipStartTimes:clipStartTimes,isKeyframeFrame:isKeyframeFrame,
+ CAPTION_MODELS:CAPTION_MODELS,captionModel:captionModel,
+ CAPTION_POSITIONS:CAPTION_POSITIONS,captionPosition:captionPosition,
+ spreadWords:spreadWords,normalizeTranscript:normalizeTranscript,
+ groupCaptionWords:groupCaptionWords,regroupCues:regroupCues,
+ captionAt:captionAt,shiftCues:shiftCues,srtTime:srtTime,
+ cuesToSrt:cuesToSrt,cuesToVtt:cuesToVtt,parseSubtitles:parseSubtitles,
+ parseSubtitleTime:parseSubtitleTime,resampleLinear:resampleLinear};
 });
