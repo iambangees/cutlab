@@ -123,6 +123,21 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   plainly rather than promising speed it did not deliver.
 - **Day 5 — Auto-captions v1.** Whisper tiny/base in worker (explicit download consent + size),
   word timestamps → caption track with our 13 text presets, karaoke highlight, SRT/VTT export.
+  ✅ **Done 2026-12-19.** Tools tab (top card): scope All clips / Selected / Audio track,
+  Tiny (~41 MB) or Base (~77 MB) English Whisper via Transformers.js in a module worker —
+  explicit size + one-time-download consent, progress bar, cached-model detection, audio
+  never leaves the device, SW now preserves the transformers cache. Timeline audio is
+  assembled at 16 kHz speed-aware + peak-normalised; word timestamps requested first with
+  honest segment fallback (words spread by length, labelled Approx vs Word timing).
+  Captions render in the compositor (burned into export) with all 13 text styles,
+  4 positions, size + words-per-caption sliders (live regroup), karaoke highlight,
+  background pill toggle, dedicated Captions timeline track (tap cue to seek/edit),
+  editable cue list, ±0.1s shift, delete/clear (undoable), SRT/VTT export AND import
+  (no-download path). Sample project ships demo captions. Verified: 148/148 unit +
+  92/92 browser (transcript apply, edit, regroup, import, SRT/VTT content, no-emoji
+  caption-card scan, 360px no overflow, real export with captions burned in).
+  Model download itself not run in sandbox (no CDN) — owner's first Generate on a
+  talking clip is the live proof; English best, Pidgin approximated.
 - **Day 6 — Transcript editing.** Caption words as editable transcript; delete words = cut
   clip ranges; filler-word finder (um/uh/erm + Pidgin fillers) one-tap remove.
 - **Day 7 — Overlay track (PiP).** Second video/image track, drag/resize on preview, rounded

@@ -229,4 +229,69 @@ ok('keyframe frames at cuts only',H.isKeyframeFrame(0,30,[0,3,6])&&H.isKeyframeF
  !H.isKeyframeFrame(45,30,[0,3,6])&&!H.isKeyframeFrame(91,30,[0,3,6]));
 ok('cpu + zap icons exist',!!H.ICONS.cpu&&!!H.ICONS.zap);
 
+/* Day 5: auto-captions maths */
+ok('caption models tiny 41MB / base 77MB',H.CAPTION_MODELS.length===2&&
+ H.captionModel('tiny').sizeMB===41&&H.captionModel('base').sizeMB===77&&
+ H.captionModel('nope').id==='tiny'&&
+ H.CAPTION_MODELS.every(m=>m.modelId.startsWith('onnx-community/whisper-')));
+ok('caption positions sane',H.CAPTION_POSITIONS.length===4&&
+ H.captionPosition('bottom').y>0.75&&H.captionPosition('top').y<0.25&&
+ H.captionPosition('nope').id==='bottom');
+const wordRes={text:'Hello brave new world',chunks:[
+ {text:' Hello',timestamp:[0,0.4]},{text:' brave',timestamp:[0.4,0.8]},
+ {text:' new',timestamp:[0.8,1.1]},{text:' world',timestamp:[1.1,1.6]}]};
+const normW=H.normalizeTranscript(wordRes);
+ok('normalize word chunks',normW.wordTimed===true&&normW.words.length===4&&
+ normW.words[0].w==='Hello'&&normW.words[3].end===1.6);
+const segRes={text:'one two three four five six',chunks:[
+ {text:'one two three',timestamp:[0,1.5]},{text:'four five six',timestamp:[2,3.5]}]};
+const normS=H.normalizeTranscript(segRes);
+ok('normalize segment chunks spreads words',normS.wordTimed===false&&
+ normS.words.length===6&&normS.words[0].start===0&&
+ Math.abs(normS.words[2].end-1.5)<1e-9&&normS.words[5].end===3.5);
+ok('normalize plain text fallback',(()=>{const n=H.normalizeTranscript({text:'just words here'},{duration:3});
+ return n.words.length===3&&n.words[2].end===3&&!n.wordTimed;})());
+ok('normalize empty safe',H.normalizeTranscript(null).words.length===0&&
+ H.normalizeTranscript({text:'  '}).words.length===0);
+ok('normalize punctuation merges + offset',(()=>{const n=H.normalizeTranscript(
+ {chunks:[{text:'Wait',timestamp:[1,1.4]},{text:'...',timestamp:[1.4,1.6]},{text:'go',timestamp:[1.6,2]}]},
+ {offset:10});
+ return n.words.length===2&&n.words[0].w==='Wait...'&&n.words[0].start===11;})());
+const manyWords=Array.from({length:14},(_,i)=>({w:'w'+i,start:i*0.4,end:i*0.4+0.35}));
+const grouped=H.groupCaptionWords(manyWords,{maxWords:6});
+ok('group by maxWords',grouped.length===3&&grouped[0].words.length===6&&
+ grouped[0].text==='w0 w1 w2 w3 w4 w5');
+ok('group breaks on pause + sentence',(()=>{const cues=H.groupCaptionWords([
+ {w:'First.',start:0,end:0.5},{w:'Second',start:0.6,end:1},
+ {w:'after',start:3,end:3.4},{w:'pause',start:3.4,end:3.8}],{maxWords:6});
+ return cues.length===3&&cues[0].text==='First.'&&cues[2].text==='after pause';})());
+ok('group extends flash cues',(()=>{const cues=H.groupCaptionWords([
+ {w:'Hi',start:0,end:0.2},{w:'there',start:2,end:2.4}],{});
+ return cues[0].end>=0.9&&cues[0].end<2;})());
+ok('regroup changes density',H.regroupCues(grouped,{maxWords:3}).length===5&&
+ H.regroupCues(grouped,{maxWords:10}).length===2);
+ok('captionAt hit/miss',H.captionAt(grouped,0.5).index===0&&H.captionAt(grouped,99)===null&&
+ H.captionAt(null,1)===null);
+ok('shiftCues moves words too',(()=>{const sh=H.shiftCues(grouped,0.5);
+ return sh[0].start===0.5&&sh[0].words[0].start===0.5&&grouped[0].start===0;})());
+ok('srtTime formats',H.srtTime(0,',')==='00:00:00,000'&&
+ H.srtTime(3661.5,',')==='01:01:01,500'&&H.srtTime(65.25,'.')==='00:01:05.250');
+const srt=H.cuesToSrt([{start:0,end:1.5,text:'Hello'},{start:2,end:3,text:'World'}]);
+ok('cuesToSrt',srt==='1\n00:00:00,000 --> 00:00:01,500\nHello\n\n2\n00:00:02,000 --> 00:00:03,000\nWorld\n');
+const vtt=H.cuesToVtt([{start:0,end:1.5,text:'Hello'}]);
+ok('cuesToVtt',vtt.startsWith('WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello'));
+ok('parse SRT round-trip',(()=>{const cues=H.parseSubtitles(srt);
+ return cues.length===2&&cues[1].text==='World'&&cues[1].start===2&&cues[0].words.length===1;})());
+ok('parse VTT + strip tags',(()=>{const cues=H.parseSubtitles(
+ 'WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n<b>Hello</b> {\\an8}there\n\n00:00:03.000 --> 00:00:04.000\nSecond line');
+ return cues.length===2&&cues[0].text==='Hello there'&&cues[0].end===2.5;})());
+ok('parse garbage safe',H.parseSubtitles('not subtitles').length===0&&H.parseSubtitles('').length===0);
+ok('resampleLinear halves + identity',(()=>{const src=new Float32Array([0,1,0,-1,0,1,0,-1]);
+ const half=H.resampleLinear(src,16000,8000);
+ return half.length===4&&H.resampleLinear(src,16000,16000).length===8&&
+  H.resampleLinear(null,16000,8000).length===0;})());
+ok('captions + languages + fileText icons exist',
+ ['captions','languages','fileText'].every(n=>H.ICONS[n]));
+
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

@@ -5,6 +5,23 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Day 5 sprint — auto-captions (2026-12-19)
+
+Tools tab → **Auto-captions**: Whisper (Tiny ~41 MB / Base ~77 MB, one-time download,
+then offline) transcribes all clips, the selected clip, or the audio track entirely
+on-device in a worker — audio never leaves the phone. Captions burn into the export
+with karaoke word highlighting, all 13 text styles, 4 positions, size and
+words-per-caption controls, an editable cue list on a dedicated timeline track, and
+SRT/VTT export + import (import needs no download). English works best; Pidgin is
+approximated and every word is fixable in the cue list.
+
+## Day 4 sprint — WebCodecs fast export (2026-12-18)
+
+Export engine picker (Auto / Fast / Realtime): frame-stepped WebCodecs encode via
+Mediabunny (MP4 H.264+AAC where supported, else WebM), offline audio mix, progress
+with speed multiple, cancel, and automatic realtime fallback with an honest
+faster/slower-than-realtime readout. Sound is never dropped to go fast.
+
 ## Day 3 sprint — export presets + cover picker (2026-12-17)
 
 Export is now "where is it going?": TikTok / Reels / Shorts (1080×1920), YouTube
@@ -47,7 +64,7 @@ ripples text/music to match (toggleable); undo restores. See `ROADMAP.md` for th
 - Projects + media autosave in IndexedDB; undo/redo; aspect ratios 9:16 / 16:9 / 1:1 / 4:5.
 - Export mixes music + clip audio via WebAudio into the recording.
 
-**Honest limits:** export renders in real time (a 30s video takes ~30s, keep tab open); format depends on browser; large 4K clips may struggle on low-RAM phones; single main video track (text/sticker + audio tracks separate); Google Fonts need network first load, system fallbacks after.
+**Honest limits:** realtime export takes as long as the video (fast export where supported); format depends on browser; large 4K clips may struggle on low-RAM phones; single main video track (text/sticker + audio tracks separate); Google Fonts need network first load, system fallbacks after.
 
 Publish: push `main`, `git subtree push --prefix site origin gh-pages`.
 Tests: `node test-unit.js`, `node test-browser.js` (incl. real export + no-emoji-in-chrome DOM scan).

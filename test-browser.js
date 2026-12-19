@@ -190,6 +190,50 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.click('#undoBtn');await sleep(400);
  log('undo restores pre-auto-cut clips',
   await page.evaluate(()=>window.__cutlab.project.clips.length)===preCut.clips);
+
+ // Day 5: auto-captions (UI + transcript apply + edit + import; model download not run in sandbox)
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="tools"]').click();
+  document.getElementById('captionCard').scrollIntoView();});await sleep(350);
+ log('caption card visible',await page.$eval('#captionCard',e=>!!e.offsetParent));
+ const capModels=await page.$$eval('#capModels button',n=>n.map(x=>x.textContent));
+ log('caption model choices with sizes',capModels.length===2&&/41 MB/.test(capModels[0])&&/77 MB/.test(capModels[1]),capModels.join(' | '));
+ const capNote=await page.$eval('#captionCard',e=>e.textContent);
+ log('download consent + on-device honesty',/downloads ~41 MB once|Already downloaded/.test(capNote)&&/never leaves your device/.test(capNote));
+ log('sample captions on timeline',await page.$$eval('#trackCaptions .tclip',n=>n.length)===3);
+ const applied=await page.evaluate(()=>window.__cutlab.captions.applyTranscript({text:'Hello brave new world today',chunks:[
+  {text:' Hello',timestamp:[0.2,0.6]},{text:' brave',timestamp:[0.6,1.0]},
+  {text:' new',timestamp:[1.0,1.3]},{text:' world',timestamp:[1.3,1.7]},
+  {text:' today',timestamp:[1.7,2.1]}]},3,'Tiny model'));
+ log('word transcript becomes captions',applied===1&&
+  await page.evaluate(()=>window.__cutlab.project.captions.cues[0].text)==='Hello brave new world today');
+ log('word timing labelled',await page.evaluate(()=>window.__cutlab.project.captions.wordTimed)===true);
+ log('caption editor rows rendered',await page.$$eval('#capCues .cueRow',n=>n.length)===1);
+ log('caption style library in card',await page.$$eval('#capStyles .styleCard',n=>n.length)>=12);
+ await page.evaluate(()=>document.querySelector('#capStyles [data-capstyle="karaoke"]').click());await sleep(200);
+ log('caption style switches',await page.evaluate(()=>window.__cutlab.project.captions.style)==='karaoke');
+ await page.evaluate(()=>document.querySelector('#capPos [data-pos="lower"]').click());await sleep(150);
+ log('caption position switches',await page.evaluate(()=>window.__cutlab.project.captions.position)==='lower');
+ await page.evaluate(()=>{const i=document.querySelector('#capCues [data-cuetext="0"]');
+  i.value='Hello brave new Lagos today';i.dispatchEvent(new Event('change',{bubbles:true}));});await sleep(200);
+ log('cue text editable',await page.evaluate(()=>window.__cutlab.project.captions.cues[0].text)==='Hello brave new Lagos today');
+ const srtOut=await page.evaluate(()=>window.__cutlab.captions.srt());
+ log('SRT export content',/00:00:00,200 --> 00:00:02,100/.test(srtOut)&&/Lagos/.test(srtOut),srtOut.replace(/\n/g,' '));
+ const vttOut=await page.evaluate(()=>window.__cutlab.captions.vtt());
+ log('VTT export content',vttOut.startsWith('WEBVTT')&&/00:00:00\.200/.test(vttOut));
+ await page.evaluate(()=>{const r=document.getElementById('capWords');r.value=2;
+  r.dispatchEvent(new Event('change',{bubbles:true}));});await sleep(250);
+ log('words-per-caption regroups',await page.evaluate(()=>window.__cutlab.project.captions.cues.length)===3);
+ const imported=await page.evaluate(()=>window.__cutlab.captions.importText(
+  '1\n00:00:00,200 --> 00:00:01,800\nCaptions burned into export\n'));
+ log('SRT import replaces cues',imported===1&&
+  await page.evaluate(()=>window.__cutlab.project.captions.cues[0].text)==='Captions burned into export');
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(0.8);
+  document.getElementById('captionCard').scrollIntoView();});await sleep(300);
+ const emojiInCap=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.getElementById('captionCard').textContent);});
+ log('no emoji in caption card (DOM scan)',!emojiInCap);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-captions.png')});
  // Day 3: export presets + cover picker, then a real short export
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.clips[0].preset='none';p.clips[0].effect='none';p.clips[0].transition='none';p.clips[0].adj={};p.audios[0].dur=2;});
  try{const cdp=await page.createCDPSession();
@@ -299,6 +343,10 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflow3=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with beat card',!overflow3);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-beat-mobile.png')});
+ await page.evaluate(()=>document.getElementById('captionCard').scrollIntoView());await sleep(400);
+ const overflowCap=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with caption card',!overflowCap);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-captions-mobile.png')});
  await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('exportBtn').click();});await sleep(900);
  const overflow4=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with export modal',!overflow4);
