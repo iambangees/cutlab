@@ -294,4 +294,107 @@ ok('captions + languages + fileText icons exist',
  ['captions','languages','fileText'].every(n=>H.ICONS[n]));
 
 
+/* Day 6: transcript editing */
+const tCues=[
+ {id:'c1',start:0.2,end:2.6,text:'Um welcome to my channel',words:[
+  {w:'Um',start:0.2,end:0.6},{w:'welcome',start:0.6,end:1.2},
+  {w:'to',start:1.2,end:1.5},{w:'my',start:1.5,end:1.8},
+  {w:'channel',start:1.8,end:2.6}]},
+ {id:'c2',start:3.0,end:6.4,text:'uh today sha we go cook',words:[
+  {w:'uh',start:3.0,end:3.4},{w:'today',start:3.4,end:4.0},
+  {w:'sha',start:4.0,end:4.4},{w:'we',start:4.4,end:4.8},
+  {w:'go',start:4.8,end:5.4},{w:'cook',start:5.4,end:6.4}]}];
+const tWords=H.flattenCueWords(tCues);
+ok('flatten words with cue + index',tWords.length===11&&tWords[5].w==='uh'&&
+ tWords[5].cue===1&&tWords[10].index===10);
+ok('flatten spreads wordless cues',H.flattenCueWords(
+ [{start:0,end:2,text:'two words'}]).length===2);
+ok('matchWord strips punctuation/case',H.matchWord('Um,')==='um'&&
+ H.matchWord('"Sha!"')==='sha'&&H.matchWord("don't")==='dont');
+const hes=H.findFillerWords(tWords,['hesitation']);
+ok('hesitation fillers found (um, uh)',hes.length===2&&
+ hes[0].index===0&&hes[1].index===5);
+ok('pidgin off by default in hesitation scan',
+ !hes.some(m=>m.label==='sha'));
+const pid=H.findFillerWords(tWords,['hesitation','pidgin']);
+ok('pidgin group adds sha',pid.length===3&&pid.some(m=>m.group==='pidgin'));
+const discWords=H.flattenCueWords([{start:0,end:5,text:'x',words:[
+ {w:'like',start:0,end:.4},{w:'you',start:.4,end:.7},
+ {w:'know',start:.7,end:1.1},{w:'it',start:1.1,end:1.4},
+ {w:'is',start:1.4,end:1.7},{w:'basically',start:1.7,end:2.4},
+ {w:'done',start:2.4,end:3}]}]);
+const disc=H.findFillerWords(discWords,['discourse']);
+ok('discourse phrase + singles, no double count',disc.length===3&&
+ disc.some(m=>m.label==='you know'&&m.count===2)&&
+ disc.some(m=>m.label==='like')&&disc.some(m=>m.label==='basically'));
+const repWords=H.flattenCueWords([{start:0,end:3,text:'x',words:[
+ {w:'the',start:0,end:.3},{w:'the',start:.3,end:.6},
+ {w:'cat',start:.6,end:1},{w:'sat',start:1,end:1.5}]}]);
+ok('repeats off unless asked',H.findFillerWords(repWords,['hesitation']).length===0);
+const rep=H.findFillerWords(repWords,['hesitation'],{repeats:true});
+ok('repeats flags first of pair',rep.length===1&&rep[0].index===0&&rep[0].group==='repeat');
+ok('filler groups = 3 with notes',H.FILLER_GROUPS.length===3&&
+ H.FILLER_GROUPS.every(g=>g.note&&g.words.length>=4));
+const found=H.searchTranscript(tWords,'go cook');
+ok('search phrase finds match',found.length===1&&found[0].index===9&&found[0].count===2);
+ok('search is case/punct blind',H.searchTranscript(tWords,'COOK').length===1&&
+ H.searchTranscript(tWords,'nope').length===0&&H.searchTranscript(tWords,'').length===0);
+ok('tightness presets ordered',H.CUT_TIGHTNESS.length===3&&
+ H.CUT_TIGHTNESS[0].keepPad>H.CUT_TIGHTNESS[1].keepPad&&
+ H.CUT_TIGHTNESS[2].keepPad<0);
+const merged=H.mergeCutRanges(
+ [{start:1,end:1.5},{start:1.53,end:2},{start:4,end:4.4}],
+ {keepPad:0.02,min:0,max:9});
+ok('mergeCutRanges pads + merges sliver gap',merged.length===2&&
+ Math.abs(merged[0].start-1.02)<1e-9&&Math.abs(merged[0].end-1.98)<1e-9);
+ok('mergeCutRanges tight expands + clamps',
+ H.mergeCutRanges([{start:0.01,end:0.5}],{keepPad:-0.03,min:0,max:9})[0].start===0);
+ok('mergeCutRanges drops padded slivers',
+ H.mergeCutRanges([{start:1,end:1.05}],{keepPad:0.06}).length===0);
+/* plan against clips: 3s + 6s, cut um (0.2-0.6) and uh (3.0-3.4, on the seam) */
+const tClips=[{id:'a',type:'video',duration:3,trimStart:0,trimEnd:3,speed:1,transition:'crossfade'},
+ {id:'b',type:'video',duration:6,trimStart:10,trimEnd:16,speed:1,transition:'none'}];
+const plan=H.planTranscriptCuts(tClips,
+ H.mergeCutRanges([{start:0.2,end:0.6},{start:3.0,end:3.4}],{keepPad:0.02,max:9}));
+ok('plan removed ~0.72s in 2 cuts',Math.abs(plan.removed-0.72)<0.02&&plan.cutCount===2,
+ JSON.stringify(plan.removedIntervals));
+ok('plan keeps source-mapped per clip',
+ plan.keepsById.a.length===2&&plan.keepsById.b.length===1&&
+ Math.abs(plan.keepsById.b[0].start-10.38)<0.02);
+ok('plan new duration',Math.abs(plan.newDuration-(9-plan.removed))<0.02);
+ok('plan skipped outside clips reported',(()=>{
+ const p=H.planTranscriptCuts(tClips,[{start:8.5,end:10.5}]);
+ return Math.abs(p.skipped-1.5)<0.02&&Math.abs(p.removed-0.5)<0.02;})());
+ok('plan drops sliver keeps',(()=>{
+ const p=H.planTranscriptCuts(tClips,[{start:0,end:2.95}]);
+ return p.keepsById.a.length===0&&Math.abs(p.removed-3)<0.02;})());
+ok('plan speed-aware source keeps',(()=>{
+ const c=[{id:'s',type:'video',duration:8,trimStart:0,trimEnd:8,speed:2,transition:'none'}];
+ const p=H.planTranscriptCuts(c,[{start:1,end:2}]); /* 1 timeline sec = 2 source sec */
+ return Math.abs(p.removed-1)<0.02&&p.keepsById.s.length===2&&
+  Math.abs(p.keepsById.s[1].start-4)<0.02;})());
+ok('plan empty cuts is a no-op',(()=>{
+ const p=H.planTranscriptCuts(tClips,[]);
+ return p.removed===0&&Object.keys(p.keepsById).length===0&&p.newDuration===9;})());
+/* full cut + caption remap: delete um + uh, captions follow */
+const appliedT=H.applySilenceToClips(tClips,plan.keepsById,uidFn);
+ok('transcript cut splits clips, duration shrinks',
+ appliedT.clips.length===3&&
+ Math.abs(H.totalDur(appliedT.clips)-plan.newDuration)<0.02);
+const remapped=H.remapCues(tCues,appliedT.segments,[0,5]);
+ok('remapCues drops cut words, keeps the rest',remapped.length===2&&
+ remapped[0].text==='welcome to my channel'&&
+ remapped[1].text==='today sha we go cook');
+ok('remapCues shifts later words earlier',
+ remapped[1].words[0].start<3.4&&
+ Math.abs(remapped[1].words[4].end-(6.4-plan.removed))<0.03,
+ JSON.stringify(remapped[1].words));
+ok('remapCues removes fully-cut cues',(()=>{
+ const cues=[{id:'x',start:0.2,end:0.6,text:'Um',words:[{w:'Um',start:0.2,end:0.6}]},
+  tCues[1]];
+ const r=H.remapCues(cues,appliedT.segments,[0]);
+ return r.length===1&&r[0].id==='c2';})());
+ok('transcript + search + eraser icons exist',
+ ['transcript','search','eraser'].every(n=>H.ICONS[n]));
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

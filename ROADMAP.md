@@ -140,6 +140,22 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   talking clip is the live proof; English best, Pidgin approximated.
 - **Day 6 — Transcript editing.** Caption words as editable transcript; delete words = cut
   clip ranges; filler-word finder (um/uh/erm + Pidgin fillers) one-tap remove.
+  ✅ **Done 2026-12-20.** Tools tab (new Transcript editing card under Auto-captions):
+  every caption word tappable (tap = seek + start selection, tap again = select the run,
+  Shift-tap extends, Ctrl-tap toggles single words), active word follows playback,
+  filler finder with risk-grouped toggles — hesitations (um/uh/erm…) on by default,
+  discourse (like/you know/I mean/sort of…) and Pidgin (sha/abi/ehn/ahn/eh/ah) opt-in
+  because they can carry meaning, plus repeated-word flagging — one-tap Select fillers,
+  phrase search with select-all-matches, Gentle/Balanced/Tight cut tightness
+  (keep-pad +60/+20/−30ms), live preview (words, cuts, seconds saved, new duration,
+  honest note when selection sits outside the clips or timings are approximate),
+  cut ripples captions (cut words leave the text), text, music and beat markers,
+  sliver keeps dropped instead of becoming micro-clips, whole-video guard, undo
+  restores video + words. Works on Whisper captions or imported SRT/VTT.
+  Verified: 176/176 unit + 110/110 browser (filler highlight incl. Pidgin toggle,
+  select-fillers cut removed exactly 0.72s and split clips, captions followed,
+  undo restored, search/select-matches, tap-tap range, tightness, no-emoji
+  transcript-card scan, 360px no overflow, real export still green).
 - **Day 7 — Overlay track (PiP).** Second video/image track, drag/resize on preview, rounded
   corners, border, blend modes. *Unlocks reaction/duet/green-screen layouts.*
 - **Day 8 — Keyframes.** Position/scale/rotation/opacity keyframes for overlays+text with

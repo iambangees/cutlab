@@ -123,7 +123,10 @@ var ICONS={
  captions:'<rect x="2.8" y="5" width="18.4" height="14" rx="2.6"/><path d="M6.2 10.2h5.4M13.4 10.2h4.4M6.2 14h8.2M16.2 14h1.6" stroke-width="2.1"/>',
  languages:'<path d="M4 5.5h8M8 3.5v2c0 3.8-2.2 7.3-4.8 9.4M5.8 8.2c1.2 2.6 3.4 4.9 6 6.3"/><path d="m12.8 20.5 3.9-9.5 3.9 9.5M14.4 17h4.6"/>',
  fileText:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19M8.5 13h7M8.5 16.5h5"/>',
- fileVideo:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19"/><path d="m10.2 11.8 4.3 2.5-4.3 2.5Z"'+F+'/>'
+ fileVideo:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19"/><path d="m10.2 11.8 4.3 2.5-4.3 2.5Z"'+F+'/>',
+ transcript:'<path d="M4 4.5h12M4 9h16M4 13.5h8"/><circle cx="13.5" cy="19" r="2.1"/><circle cx="19.5" cy="19" r="2.1"/><path d="M14.9 17.4 20 11.5M18.1 17.4 13 11.5"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.6-4.6"/>',
+ eraser:'<path d="m7.2 20.5-3.7-3.7a2 2 0 0 1 0-2.8l8.6-8.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8l-5.4 5.4"/><path d="M7.5 20.5H21"/><path d="m8.5 11.5 5.5 5.5"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -754,6 +757,184 @@ function resampleLinear(samples,fromRate,toRate){
  return out;
 }
 
+/* ================= TRANSCRIPT EDITING (Day 6) =================
+   Descript's pattern: the transcript IS the timeline. Words carry
+   timeline times (from Day 5 captions); selecting words and cutting
+   removes those ranges from the main track, then captions, text and
+   music ripple through the kept segments. Pure maths here.
+   Filler groups are opt-in by risk: hesitations are almost always
+   safe to cut; discourse words ("like", "actually") and Pidgin
+   fillers ("sha", "abi") can carry meaning, so they start OFF and
+   the UI says review first. */
+var FILLER_GROUPS=[
+ {id:'hesitation',name:'Um / uh',note:'Hesitations — almost always safe to cut',
+  words:['um','umm','uh','uhh','erm','er','err','ehm','hmm','mmm','mm'],phrases:[]},
+ {id:'discourse',name:'Like / you know',note:'Can carry meaning — review each one',
+  words:['like','basically','actually','literally'],
+  phrases:[['you','know'],['i','mean'],['sort','of'],['kind','of']]},
+ {id:'pidgin',name:'Pidgin fillers',note:'Sha, abi, ehn — review, emphasis is meaning too',
+  words:['sha','abi','ehn','ahn','eh','ah'],phrases:[]}
+];
+function fillerGroup(id){for(var i=0;i<FILLER_GROUPS.length;i++)if(FILLER_GROUPS[i].id===id)return FILLER_GROUPS[i];return null;}
+function matchWord(w){
+ return String(w||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');}
+/* Flatten cues into one word list with global indices. Cues without
+   word timings get spread words, same as the caption renderer. */
+function flattenCueWords(cues){
+ var out=[];
+ (cues||[]).forEach(function(c,ci){
+  var ws=(c.words&&c.words.length)?c.words:spreadWords(c.text,c.start,c.end);
+  ws.forEach(function(w){
+   out.push({w:w.w,start:w.start,end:Math.max(w.end,w.start+0.05),
+    cue:ci,index:out.length});});
+ });
+ return out;
+}
+/* Find filler matches. Returns [{index,count,group,label}] where
+   index/count address the flattened word list. Phrases win over
+   single words; a word is never matched twice. opts.repeats also
+   flags the first of an immediately repeated word ("the the"). */
+function findFillerWords(words,groupIds,opts){
+ opts=opts||{};
+ var groups=(groupIds||[]).map(fillerGroup).filter(Boolean);
+ var norm=(words||[]).map(function(w){return matchWord(w.w);});
+ var taken={},matches=[];
+ function claim(index,count,group,label){
+  for(var i=index;i<index+count;i++)if(taken[i])return false;
+  for(var j=index;j<index+count;j++)taken[j]=true;
+  matches.push({index:index,count:count,group:group,label:label});
+  return true;
+ }
+ groups.forEach(function(g){
+  (g.phrases||[]).forEach(function(ph){
+   for(var i=0;i+ph.length<=norm.length;i++){
+    var hit=true;
+    for(var k=0;k<ph.length;k++)if(norm[i+k]!==ph[k]){hit=false;break;}
+    if(hit)claim(i,ph.length,g.id,ph.join(' '));
+   }
+  });
+ });
+ groups.forEach(function(g){
+  var set={};g.words.forEach(function(w){set[w]=true;});
+  norm.forEach(function(n,i){if(set[n])claim(i,1,g.id,n);});
+ });
+ if(opts.repeats){
+  for(var i=0;i+1<norm.length;i++){
+   if(norm[i]&&norm[i]===norm[i+1]&&!/^\d+$/.test(norm[i]))
+    claim(i,1,'repeat',norm[i]+' '+norm[i]);
+  }
+ }
+ matches.sort(function(a,b){return a.index-b.index;});
+ return matches;
+}
+/* Phrase search over the transcript (normalised, punctuation-free). */
+function searchTranscript(words,query){
+ var q=String(query||'').trim().split(/\s+/).map(matchWord).filter(Boolean);
+ if(!q.length)return[];
+ var norm=(words||[]).map(function(w){return matchWord(w.w);});
+ var out=[];
+ for(var i=0;i+q.length<=norm.length;i++){
+  var hit=true;
+  for(var k=0;k<q.length;k++)if(norm[i+k]!==q[k]){hit=false;break;}
+  if(hit){out.push({index:i,count:q.length});i+=q.length-1;}
+ }
+ return out;
+}
+var CUT_TIGHTNESS=[
+ {id:'gentle',name:'Gentle',keepPad:0.06,note:'Leaves a breath around each cut — safest for approximate timings'},
+ {id:'balanced',name:'Balanced',keepPad:0.02,note:'Small guard so neighbour words are not clipped'},
+ {id:'tight',name:'Tight',keepPad:-0.03,note:'Bites 30ms into the neighbours — cleanest with word timings'}
+];
+function cutTightness(id){for(var i=0;i<CUT_TIGHTNESS.length;i++)if(CUT_TIGHTNESS[i].id===id)return CUT_TIGHTNESS[i];return CUT_TIGHTNESS[1];}
+/* Pad (keepPad>0 shrinks, <0 expands), clamp, drop slivers, merge
+   ranges separated by an unusable sliver of kept audio. */
+function mergeCutRanges(ranges,opts){
+ opts=opts||{};
+ var keepPad=opts.keepPad==null?0.02:opts.keepPad;
+ var mergeGap=opts.mergeGap==null?0.08:opts.mergeGap;
+ var lo=opts.min==null?0:opts.min,hi=opts.max==null?Infinity:opts.max;
+ var out=[];
+ (ranges||[]).map(function(r){
+  return{start:clamp(r.start+keepPad,lo,hi),end:clamp(r.end-keepPad,lo,hi)};
+ }).filter(function(r){return r.end-r.start>=0.04;})
+ .sort(function(a,b){return a.start-b.start;})
+ .forEach(function(r){
+  var last=out[out.length-1];
+  if(last&&r.start-last.end<mergeGap)last.end=Math.max(last.end,r.end);
+  else out.push({start:r.start,end:r.end});
+ });
+ return out;
+}
+/* Plan timeline cut ranges against the main track. Returns per-clip
+   keep ranges in SOURCE seconds (feed to applySilenceToClips), the
+   effective removed intervals on the timeline, and honest stats:
+   seconds skipped because they fall outside every clip, sliver
+   keeps dropped instead of becoming unusable micro-clips. */
+function planTranscriptCuts(clips,cutRanges,opts){
+ opts=opts||{};
+ var minKeep=opts.minKeep==null?0.08:opts.minKeep;
+ var total=totalDur(clips||[]);
+ var cuts=mergeCutRanges(cutRanges,{keepPad:0,mergeGap:0,min:0,max:total});
+ var requested=(cutRanges||[]).reduce(function(a,r){
+  return a+Math.max(0,r.end-r.start);},0);
+ var inRange=cuts.reduce(function(a,r){return a+(r.end-r.start);},0);
+ var keepsById={},keptTimeline=[],acc=0;
+ (clips||[]).forEach(function(c){
+  var dur=clipDur(c),cStart=acc,cEnd=acc+dur;acc=cEnd;
+  var local=cuts.map(function(r){
+   return{start:Math.max(r.start,cStart)-cStart,end:Math.min(r.end,cEnd)-cStart};
+  }).filter(function(r){return r.end>r.start;});
+  if(!local.length){keptTimeline.push({start:cStart,end:cEnd});return;}
+  var keeps=[],cur=0;
+  local.forEach(function(r){
+   if(r.start>cur)keeps.push({start:cur,end:r.start});
+   cur=Math.max(cur,r.end);});
+  if(cur<dur)keeps.push({start:cur,end:dur});
+  keeps=keeps.filter(function(k){return k.end-k.start>=minKeep;});
+  keepsById[c.id]=keeps.map(function(k){
+   return{start:c.trimStart+k.start*(c.speed||1),
+          end:c.trimStart+k.end*(c.speed||1)};});
+  keeps.forEach(function(k){
+   keptTimeline.push({start:cStart+k.start,end:cStart+k.end});});
+ });
+ var removedIntervals=[],cur2=0;
+ keptTimeline.sort(function(a,b){return a.start-b.start;}).forEach(function(k){
+  if(k.start>cur2+0.005)removedIntervals.push({start:cur2,end:k.start});
+  cur2=Math.max(cur2,k.end);});
+ if(cur2<total-0.005)removedIntervals.push({start:cur2,end:total});
+ var removed=removedIntervals.reduce(function(a,r){return a+(r.end-r.start);},0);
+ return{keepsById:keepsById,removed:removed,removedIntervals:removedIntervals,
+  cutCount:removedIntervals.length,newDuration:Math.max(0,total-removed),
+  skipped:Math.max(0,requested-inRange),total:total};
+}
+/* Ripple cues through kept segments after a transcript cut.
+   deletedIdx = global flattened indices the user cut: those words
+   leave the captions even if padding kept a few ms of their audio.
+   Other words compress/shift; empty cues disappear. */
+function remapCues(cues,segments,deletedIdx){
+ var deleted={};(deletedIdx||[]).forEach(function(i){deleted[i]=true;});
+ var flat=flattenCueWords(cues);
+ var byCue={};
+ flat.forEach(function(w){
+  if(deleted[w.index])return;
+  var r=remapRange(segments,w.start,w.end-w.start);
+  if(!r)return;
+  (byCue[w.cue]=byCue[w.cue]||[]).push(
+   {w:w.w,start:r.start,end:r.start+Math.max(r.dur,0.04)});
+ });
+ var out=[];
+ (cues||[]).forEach(function(c,ci){
+  var ws=byCue[ci];
+  if(!ws||!ws.length)return;
+  out.push(Object.assign({},c,{
+   start:ws[0].start,
+   end:Math.max(ws[ws.length-1].end,ws[0].start+0.3),
+   text:ws.map(function(w){return w.w;}).join(' '),
+   words:ws}));
+ });
+ return out;
+}
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -774,5 +955,10 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  groupCaptionWords:groupCaptionWords,regroupCues:regroupCues,
  captionAt:captionAt,shiftCues:shiftCues,srtTime:srtTime,
  cuesToSrt:cuesToSrt,cuesToVtt:cuesToVtt,parseSubtitles:parseSubtitles,
- parseSubtitleTime:parseSubtitleTime,resampleLinear:resampleLinear};
+ parseSubtitleTime:parseSubtitleTime,resampleLinear:resampleLinear,
+ FILLER_GROUPS:FILLER_GROUPS,fillerGroup:fillerGroup,matchWord:matchWord,
+ flattenCueWords:flattenCueWords,findFillerWords:findFillerWords,
+ searchTranscript:searchTranscript,CUT_TIGHTNESS:CUT_TIGHTNESS,
+ cutTightness:cutTightness,mergeCutRanges:mergeCutRanges,
+ planTranscriptCuts:planTranscriptCuts,remapCues:remapCues};
 });

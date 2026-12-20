@@ -5,6 +5,19 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Day 6 sprint — transcript editing (2026-12-20)
+
+Tools tab → **Transcript editing**: edit the video like a document. Every caption word
+is tappable — tap to jump there, tap another word to select the run between, then cut:
+those ranges leave the main track and captions, text and music ripple to match.
+The **filler finder** highlights um/uh hesitations by default, with opt-in groups for
+discourse fillers (like, you know, I mean) and Pidgin fillers (sha, abi, ehn) plus
+repeated words — the risky groups start off because they can carry meaning. Phrase
+search with select-all-matches, Gentle/Balanced/Tight cut tightness, a live
+words/cuts/seconds-saved preview, and undo that restores video and words together.
+Works on generated captions or imported SRT/VTT (approximate timings are labelled,
+with Gentle tightness recommended there).
+
 ## Day 5 sprint — auto-captions (2026-12-19)
 
 Tools tab → **Auto-captions**: Whisper (Tiny ~41 MB / Base ~77 MB, one-time download,

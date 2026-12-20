@@ -234,6 +234,79 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
   return EMOJI.test(document.getElementById('captionCard').textContent);});
  log('no emoji in caption card (DOM scan)',!emojiInCap);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-captions.png')});
+ // Day 6: transcript editing (filler finder + select words + cut + undo)
+ await page.evaluate(()=>{window.__cutlab.project.captions.maxWords=6;
+  window.__cutlab.captions.applyTranscript({text:'Um welcome to my channel uh today sha we cook',chunks:[
+   {text:' Um',timestamp:[0.2,0.6]},{text:' welcome',timestamp:[0.6,1.1]},
+   {text:' to',timestamp:[1.1,1.4]},{text:' my',timestamp:[1.4,1.7]},
+   {text:' channel',timestamp:[1.7,2.3]},{text:' uh',timestamp:[2.6,3.0]},
+   {text:' today',timestamp:[3.0,3.6]},{text:' sha',timestamp:[3.6,4.0]},
+   {text:' we',timestamp:[4.0,4.4]},{text:' cook',timestamp:[4.4,5.2]}]},6,'Tiny model');
+  document.getElementById('transcriptCard').scrollIntoView();});
+ await sleep(400);
+ log('transcript card visible',await page.$eval('#transcriptCard',e=>!!e.offsetParent));
+ log('transcript words rendered',await page.$$eval('#txWords .txWord',n=>n.length)===10);
+ log('hesitation fillers highlighted (um, uh)',
+  await page.$$eval('#txWords .txWord.filler',n=>n.map(x=>x.textContent).join(','))==='Um,uh');
+ await page.evaluate(()=>document.querySelector('#txGroups [data-txgroup="pidgin"]').click());
+ await sleep(200);
+ log('pidgin group adds sha',
+  await page.$$eval('#txWords .txWord.filler',n=>n.length)===3);
+ await page.evaluate(()=>document.querySelector('#txGroups [data-txgroup="pidgin"]').click());
+ await sleep(200);
+ log('pidgin group off again',await page.$$eval('#txWords .txWord.filler',n=>n.length)===2);
+ await page.evaluate(()=>document.getElementById('txSelFillers').click());await sleep(250);
+ log('select fillers selects 2 words',
+  await page.evaluate(()=>window.__cutlab.transcript.state().sel.size)===2);
+ const txCutLabel=await page.$eval('#txCut',e=>e.textContent);
+ log('cut preview counts words + seconds',/Cut 2 words · save 0\.7s/.test(txCutLabel),txCutLabel.trim());
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-transcript.png')});
+ const txBefore=await page.evaluate(()=>({total:window.__cutlab.total(),
+  clips:window.__cutlab.project.clips.length}));
+ await page.evaluate(()=>document.getElementById('txCut').click());await sleep(600);
+ const txAfter=await page.evaluate(()=>({total:window.__cutlab.total(),
+  clips:window.__cutlab.project.clips.length,
+  text:window.__cutlab.project.captions.cues.map(c=>c.text).join(' ')}));
+ log('transcript cut removes filler time from video',
+  Math.abs((txBefore.total-txAfter.total)-0.72)<0.05,
+  JSON.stringify({txBefore,txAfter}));
+ log('cut splits clips',txAfter.clips>txBefore.clips,txBefore.clips+' -> '+txAfter.clips);
+ log('captions follow the cut (um/uh gone, sha stays)',
+  !/\bUm\b/.test(txAfter.text)&&!/\buh\b/.test(txAfter.text)&&/sha/.test(txAfter.text),
+  txAfter.text);
+ await page.click('#undoBtn');await sleep(500);
+ const txUndone=await page.evaluate(()=>({total:window.__cutlab.total(),
+  text:window.__cutlab.project.captions.cues.map(c=>c.text).join(' ')}));
+ log('undo restores video + words',
+  Math.abs(txUndone.total-txBefore.total)<0.05&&/\bUm\b/.test(txUndone.text),
+  JSON.stringify(txUndone));
+ // search + select matches
+ await page.evaluate(()=>{document.getElementById('transcriptCard').scrollIntoView();
+  document.getElementById('txQuery').value='cook';
+  document.getElementById('txFind').click();});await sleep(250);
+ log('search finds cook',/1 match/.test(await page.$eval('#txBody',e=>e.textContent)));
+ await page.evaluate(()=>document.getElementById('txSelFound').click());await sleep(200);
+ log('select matches selects 1',
+  await page.evaluate(()=>window.__cutlab.transcript.state().sel.size)===1);
+ await page.evaluate(()=>document.getElementById('txClear').click());await sleep(200);
+ // tap-tap range selection
+ await page.evaluate(()=>{document.querySelector('#txWords [data-txword="1"]').click();});
+ await sleep(200);
+ await page.evaluate(()=>{document.querySelector('#txWords [data-txword="3"]').click();});
+ await sleep(250);
+ log('tap-tap selects a run of 3',
+  await page.evaluate(()=>window.__cutlab.transcript.state().sel.size)===3);
+ log('tightness presets = 3',await page.$$eval('#txTight button',n=>n.length)===3);
+ await page.evaluate(()=>document.querySelector('#txTight [data-txtight="tight"]').click());
+ await sleep(200);
+ const txTightLabel=await page.$eval('#txCut',e=>e.textContent);
+ log('tight cut saves more than balanced',/save 1\.[0-9]s/.test(txTightLabel),txTightLabel.trim());
+ await page.evaluate(()=>{document.querySelector('#txTight [data-txtight="balanced"]').click();
+  document.getElementById('txClear').click();});await sleep(200);
+ const emojiInTx=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.getElementById('transcriptCard').textContent);});
+ log('no emoji in transcript card (DOM scan)',!emojiInTx);
  // Day 3: export presets + cover picker, then a real short export
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.clips[0].preset='none';p.clips[0].effect='none';p.clips[0].transition='none';p.clips[0].adj={};p.audios[0].dur=2;});
  try{const cdp=await page.createCDPSession();
@@ -347,6 +420,10 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflowCap=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with caption card',!overflowCap);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-captions-mobile.png')});
+ await page.evaluate(()=>document.getElementById('transcriptCard').scrollIntoView());await sleep(400);
+ const overflowTx=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with transcript card',!overflowTx);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-transcript-mobile.png')});
  await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('exportBtn').click();});await sleep(900);
  const overflow4=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with export modal',!overflow4);
