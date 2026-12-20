@@ -102,6 +102,12 @@
      <div id="capEditor"></div>
      <p class="note"><span data-icon="lock" data-icon-size="14"></span><span>Audio never leaves your device. The model downloads once, then works offline. English works best; Pidgin is approximated — fix any word in the cue list below. No download? Import an SRT/VTT file instead.</span></p>
     </div>
+    <div class="toolCard" id="transcriptCard">
+     <div class="toolHead"><span class="toolTile txTile" data-icon="transcript" data-icon-size="22"></span>
+      <div><b>Transcript editing</b><small>Edit the video like a document: select words, cut them, the timeline follows.</small></div></div>
+     <div id="txBody"></div>
+     <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Tap a word to jump there and start a selection, tap another to select everything between. Fillers are highlighted — check the risky groups before cutting. Undo restores the video and the words.</span></p>
+    </div>
     <div class="toolCard" id="silenceCard">
      <div class="toolHead"><span class="toolTile" data-icon="silenceCut" data-icon-size="22"></span>
       <div><b>Silence remover</b><small>Cut the pauses from talking videos in one tap.</small></div></div>
@@ -193,7 +199,7 @@
  </section>
 </main>
 <footer><a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees →</a>
-<span class="note">Auto-captions run on your device (one-time model download, then offline). Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
+<span class="note">Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
 
 <div id="modal" hidden><div class="sheet">
  <h3 id="modalTitle">Export</h3><div id="modalBody"></div>

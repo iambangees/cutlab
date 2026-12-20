@@ -160,7 +160,8 @@ function render(t,skipDom){
  drawCaptions(t,w,h);
  if(!skipDom){$('#timeLabel').textContent=H.fmtTime(t)+' / '+H.fmtTime(total());
   const ph=$('#playhead');if(ph)ph.style.left=(56+t*pxPerSec)+'px';
-  $('#stageHint').style.display=project.clips.length?'none':'flex';}}
+  $('#stageHint').style.display=project.clips.length?'none':'flex';
+  updateTranscriptActive(t);}}
 function drawText(tx,t,w,h){
  const local=t-tx.start,a=H.textAnim(tx.anim,local,tx.dur);
  const st=H.textStyle(tx.style);
@@ -502,6 +503,7 @@ function renderProps(){
   $('#apFo').oninput=e=>{au.fadeOut=+e.target.value;save();};
   $('#apDur').oninput=e=>{au.dur=+e.target.value;renderTimeline();save();};}
  renderCaptionPanel();
+ renderTranscriptPanel();
  renderSilencePanel();
  renderBeatPanel();
 }
@@ -1164,6 +1166,231 @@ $('#capImport').addEventListener('change',async e=>{
  toast(n?n+' captions imported from '+f.name:'No captions found in that file — SRT or VTT expected',
   n?'captions':'alert');});
 
+/* ---------- Day 6: transcript editing ---------- */
+const txUI={sel:new Set(),anchor:null,pending:false,
+ groups:{hesitation:true,discourse:false,pidgin:false},repeats:false,
+ tightness:'balanced',ripple:true,query:'',key:'',wordEls:[],activeIdx:-1};
+function escHtml(s){return String(s==null?'':s)
+ .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+ .replace(/"/g,'&quot;');}
+function transcriptWords(){
+ const cap=project&&project.captions;
+ return H.flattenCueWords((cap&&cap.cues)||[]);}
+function enabledFillerGroups(){
+ return H.FILLER_GROUPS.filter(g=>txUI.groups[g.id]).map(g=>g.id);}
+function currentFillers(words){
+ return H.findFillerWords(words,enabledFillerGroups(),{repeats:txUI.repeats});}
+function selectionPlan(words){
+ const ranges=[...txUI.sel].sort((a,b)=>a-b)
+  .filter(i=>words[i]).map(i=>({start:words[i].start,end:words[i].end}));
+ const merged=H.mergeCutRanges(ranges,
+  {keepPad:H.cutTightness(txUI.tightness).keepPad,min:0,
+   max:H.totalDur(project.clips)});
+ return H.planTranscriptCuts(project.clips,merged);}
+function selectFillers(){
+ const words=transcriptWords();
+ txUI.sel=new Set();
+ currentFillers(words).forEach(m=>{
+  for(let i=m.index;i<m.index+m.count;i++)txUI.sel.add(i);});
+ txUI.anchor=null;txUI.pending=false;
+ renderTranscriptPanel();
+ return txUI.sel.size;}
+function updateTranscriptActive(t){
+ if(!txUI.wordEls.length)return;
+ let idx=-1;
+ for(const rec of txUI.wordEls){
+  if(t>=rec.start&&t<rec.end){idx=rec.index;break;}
+  if(rec.start>t)break;}
+ if(idx===txUI.activeIdx)return;
+ txUI.activeIdx=idx;
+ txUI.wordEls.forEach(rec=>rec.el.classList.toggle('active',rec.index===idx));}
+function renderTranscriptPanel(){
+ const body=$('#txBody');if(!body||!project)return;
+ const cap=project.captions,cues=(cap&&cap.cues)||[];
+ const scrollEl=$('#txWords'),scrollTop=scrollEl?scrollEl.scrollTop:0;
+ if(!cues.length){
+  txUI.sel.clear();txUI.anchor=null;txUI.wordEls=[];txUI.activeIdx=-1;
+  body.innerHTML='<p class="note">'+I('transcript',14)+
+   '<span>No transcript yet. Generate captions above (or import an SRT/VTT), '+
+   'then delete words here to cut the video.</span></p>'+
+   '<button class="ghost" id="txGoCap">'+I('captions',16)+' Go to auto-captions</button>';
+  $('#txGoCap').onclick=()=>$('#captionCard').scrollIntoView({behavior:'smooth'});
+  return;}
+ const words=transcriptWords();
+ const key=project.id+'|'+cues.length+'|'+words.length+'|'+
+  (words.length?words[0].start.toFixed(2)+':'+words[words.length-1].end.toFixed(2):'')+
+  '|'+cues.reduce((a,c)=>a+c.text.length,0);
+ if(key!==txUI.key){txUI.key=key;txUI.sel.clear();txUI.anchor=null;txUI.pending=false;}
+ const fillers=currentFillers(words);
+ const fillerIdx=new Set(),fillerCount={};
+ fillers.forEach(m=>{fillerCount[m.group]=(fillerCount[m.group]||0)+1;
+  for(let i=m.index;i<m.index+m.count;i++)fillerIdx.add(i);});
+ const found=H.searchTranscript(words,txUI.query);
+ const foundIdx=new Set();
+ found.forEach(m=>{for(let i=m.index;i<m.index+m.count;i++)foundIdx.add(i);});
+ const plan=selectionPlan(words);
+ const selCount=txUI.sel.size;
+ const byCue={};words.forEach(w=>{(byCue[w.cue]=byCue[w.cue]||[]).push(w);});
+ const wordsHtml=cues.map((c,ci)=>{
+  const ws=byCue[ci]||[];
+  return '<button class="txCueTime" data-txseek="'+c.start+'" title="Jump to '+
+   H.fmtTime(c.start)+'">'+H.fmtTime(c.start)+'</button>'+
+   ws.map(w=>'<button class="txWord'+(fillerIdx.has(w.index)?' filler':'')+
+    (foundIdx.has(w.index)?' found':'')+(txUI.sel.has(w.index)?' sel':'')+
+    '" data-txword="'+w.index+'" title="'+H.fmtTime(w.start)+' – '+
+    H.fmtTime(w.end)+(fillerIdx.has(w.index)?' · filler':'')+
+    '">'+escHtml(w.w)+'</button>').join(' ');
+ }).join(' ');
+ body.innerHTML=
+  '<div class="silStatGrid">'+
+  '<div class="silStat"><b>'+words.length+'</b><span>Words</span></div>'+
+  '<div class="silStat"><b>'+fillers.length+'</b><span>Fillers found</span></div>'+
+  '<div class="silStat hot"><b>'+selCount+'</b><span>Selected</span></div></div>'+
+  '<div class="propHead">'+I('eraser',15)+'Filler finder</div>'+
+  '<div class="chiprow" id="txGroups" role="group" aria-label="Filler groups">'+
+  H.FILLER_GROUPS.map(g=>'<button data-txgroup="'+g.id+'" class="'+
+   (txUI.groups[g.id]?'on':'')+'" title="'+escHtml(g.note)+'">'+g.name+
+   (txUI.groups[g.id]?' · '+(fillerCount[g.id]||0):'')+'</button>').join('')+
+  '<button data-txrepeats="1" class="'+(txUI.repeats?'on':'')+
+   '" title="Flag the first of an immediately repeated word, like the the">Repeated words'+
+   (txUI.repeats?' · '+(fillerCount.repeat||0):'')+'</button></div>'+
+  '<div class="row">'+
+  '<button class="ghost" id="txSelFillers" style="flex:1" '+(fillers.length?'':'disabled')+'>'+
+   I('wand',16)+' Select fillers</button>'+
+  '<button class="ghost" id="txClear" style="flex:1" '+(selCount?'':'disabled')+'>'+
+   I('x',16)+' Clear selection</button></div>'+
+  '<div class="txSearchRow">'+
+  '<input id="txQuery" placeholder="Find a word or phrase…" value="'+escHtml(txUI.query)+
+   '" aria-label="Find in transcript">'+
+  '<button class="ghost" id="txFind">'+I('search',16)+' Find</button></div>'+
+  (txUI.query?'<div class="row"><p class="note" style="flex:1">'+I('search',14)+
+   '<span>'+found.length+' match'+(found.length===1?'':'es')+' for “'+
+   escHtml(txUI.query)+'”.</span></p>'+
+   '<button class="ghost" id="txSelFound" '+(found.length?'':'disabled')+'>Select matches</button></div>':'')+
+  '<div id="txWords" aria-label="Transcript words">'+wordsHtml+'</div>'+
+  '<div class="propHead">'+I('scissors',15)+'Cut tightness</div>'+
+  '<div class="chiprow" id="txTight" role="group" aria-label="Cut tightness">'+
+  H.CUT_TIGHTNESS.map(t=>'<button data-txtight="'+t.id+'" class="'+
+   (txUI.tightness===t.id?'on':'')+'" title="'+escHtml(t.note)+'">'+t.name+'</button>').join('')+
+  '</div>'+
+  (selCount?'<p class="note">'+I('info',14)+'<span>Cutting '+selCount+' word'+
+   (selCount===1?'':'s')+' removes '+plan.removed.toFixed(1)+'s in '+plan.cutCount+
+   ' cut'+(plan.cutCount===1?'':'s')+'. Video '+H.fmtTime(plan.total)+' → '+
+   H.fmtTime(plan.newDuration)+'.'+
+   (plan.skipped>0.05?' '+plan.skipped.toFixed(1)+
+    's of the selection sits outside the video clips and will not be cut.':'')+
+   '</span></p>':'')+
+  (cap.wordTimed?'':'<p class="note">'+I('alert',14)+
+   '<span>Word timings are estimated inside each caption line, so cuts land '+
+   'approximately. Gentle tightness is safer here.</span></p>')+
+  '<label class="checkRow"><input type="checkbox" id="txRipple" '+
+   (txUI.ripple?'checked':'')+'><span>Move text &amp; music to match the cuts</span></label>'+
+  '<button class="big" id="txCut" '+(selCount&&plan.removed>=0.04?'':'disabled')+'>'+
+   I('scissors',18)+(selCount?' Cut '+selCount+' word'+(selCount===1?'':'s')+
+   ' · save '+plan.removed.toFixed(1)+'s':' Select words to cut')+'</button>';
+ const box=$('#txWords');if(box)box.scrollTop=scrollTop;
+ txUI.wordEls=$$('#txWords [data-txword]').map(el=>{
+  const w=words[+el.dataset.txword];
+  return{el:el,index:w.index,start:w.start,end:w.end};});
+ txUI.activeIdx=-2;updateTranscriptActive(playhead);
+ $$('#txGroups [data-txgroup]').forEach(b=>b.onclick=()=>{
+  txUI.groups[b.dataset.txgroup]=!txUI.groups[b.dataset.txgroup];
+  renderTranscriptPanel();});
+ const repBtn=$('#txGroups [data-txrepeats]');
+ if(repBtn)repBtn.onclick=()=>{txUI.repeats=!txUI.repeats;renderTranscriptPanel();};
+ $('#txSelFillers').onclick=()=>selectFillers();
+ $('#txClear').onclick=()=>{txUI.sel.clear();txUI.anchor=null;txUI.pending=false;
+  renderTranscriptPanel();};
+ const runSearch=()=>{txUI.query=$('#txQuery').value.trim();renderTranscriptPanel();};
+ $('#txFind').onclick=runSearch;
+ $('#txQuery').addEventListener('keydown',e=>{if(e.key==='Enter')runSearch();});
+ const selFound=$('#txSelFound');
+ if(selFound)selFound.onclick=()=>{
+  txUI.sel=new Set(foundIdx);txUI.anchor=null;txUI.pending=false;
+  renderTranscriptPanel();};
+ $$('#txTight [data-txtight]').forEach(b=>b.onclick=()=>{
+  txUI.tightness=b.dataset.txtight;renderTranscriptPanel();});
+ $('#txRipple').onchange=e=>{txUI.ripple=e.target.checked;};
+ $$('#txWords [data-txseek]').forEach(b=>b.onclick=()=>{
+  pause();playhead=H.clamp(parseFloat(b.dataset.txseek)+0.01,0,total());
+  render(playhead);syncMedia(playhead,false);});
+ $$('#txWords [data-txword]').forEach(b=>b.onclick=e=>{
+  const i=+b.dataset.txword,w=words[i];
+  pause();playhead=H.clamp(w.start+0.01,0,total());
+  render(playhead);syncMedia(playhead,false);
+  if(e.ctrlKey||e.metaKey){
+   txUI.sel.has(i)?txUI.sel.delete(i):txUI.sel.add(i);
+   txUI.anchor=i;txUI.pending=false;
+  }else if(e.shiftKey&&txUI.anchor!=null){
+   const a=Math.min(txUI.anchor,i),z=Math.max(txUI.anchor,i);
+   txUI.sel=new Set();for(let k=a;k<=z;k++)txUI.sel.add(k);
+   txUI.pending=false;
+  }else if(txUI.pending&&txUI.anchor!=null&&i!==txUI.anchor){
+   const a=Math.min(txUI.anchor,i),z=Math.max(txUI.anchor,i);
+   txUI.sel=new Set();for(let k=a;k<=z;k++)txUI.sel.add(k);
+   txUI.pending=false;
+  }else if(txUI.sel.size===1&&txUI.sel.has(i)&&!txUI.pending){
+   txUI.sel.clear();txUI.anchor=null;
+  }else{
+   txUI.sel=new Set([i]);txUI.anchor=i;txUI.pending=true;
+  }
+  renderTranscriptPanel();});
+ $('#txCut').onclick=applyTranscriptCut;}
+async function applyTranscriptCut(){
+ const words=transcriptWords();
+ if(!txUI.sel.size)return null;
+ const plan=selectionPlan(words);
+ if(plan.removed<0.04){
+  toast('Those words sit outside the video clips — nothing to cut','alert');
+  return null;}
+ if(plan.newDuration<0.2){
+  toast('That would remove the whole video — select fewer words','alert');
+  return null;}
+ const cutWords=txUI.sel.size,deleted=[...txUI.sel];
+ const oldBeats=project.beats?JSON.parse(JSON.stringify(project.beats)):null;
+ const oldBeatAudio=oldBeats&&project.audios.find(a=>a.id===oldBeats.audioId);
+ const res=H.applySilenceToClips(project.clips,plan.keepsById,H.uid);
+ if(!res.clips.length){
+  toast('That would remove every clip — select fewer words','alert');
+  return null;}
+ snapshot();
+ for(const p of res.pieces)if(p.id!==p.fromId){
+  if(mediaEls[p.fromId])mediaEls[p.id]=mediaEls[p.fromId];
+  const b=await blobGet(p.fromId);if(b)await blobSet(p.id,b);}
+ project.clips=res.clips;
+ if(project.captions)
+  project.captions.cues=H.remapCues(project.captions.cues,res.segments,deleted);
+ if(txUI.ripple){
+  project.texts=project.texts.map(tx=>{
+   const r=H.remapRange(res.segments,tx.start,tx.dur);
+   return r?Object.assign({},tx,{start:r.start,dur:Math.max(.2,r.dur)}):null;
+  }).filter(Boolean);
+  project.audios=project.audios.map(au=>{
+   const r=H.remapRange(res.segments,au.start,au.dur);
+   return r?Object.assign({},au,{start:r.start,dur:r.dur,
+    offset:(au.offset||0)+r.trimHead}):null;
+  }).filter(Boolean);
+  if(oldBeats&&oldBeatAudio){
+   const na=project.audios.find(a=>a.id===oldBeats.audioId);
+   if(!na)project.beats=null;
+   else{
+    const beats=oldBeats.beats.map(bt=>{
+     const oldT=oldBeatAudio.start+(bt-(oldBeatAudio.offset||0));
+     const newT=H.mapTimelineTime(res.segments,oldT);
+     return (na.offset||0)+(newT-na.start);
+    }).filter(bt=>bt>=(na.offset||0)-0.01&&bt<=(na.offset||0)+na.dur+0.01);
+    project.beats=beats.length?Object.assign({},oldBeats,{beats:beats}):null;
+   }
+  }
+ }
+ playhead=H.clamp(H.mapTimelineTime(res.segments,playhead),0,total());
+ sel={kind:'clip',id:project.clips[0]&&project.clips[0].id};
+ txUI.sel.clear();txUI.anchor=null;txUI.pending=false;txUI.key='';
+ pause();refresh();save();
+ toast('Cut '+cutWords+' word'+(cutWords===1?'':'s')+' — saved '+
+  plan.removed.toFixed(1)+'s. Undo restores.','scissors');
+ return{words:cutWords,removed:plan.removed,cutCount:plan.cutCount};}
+
 /* ---------- export presets + cover picker (Day 3) ---------- */
 function pickMime(){const cands=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
  for(const m of cands)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return '';}
@@ -1675,6 +1902,8 @@ document.addEventListener('keydown',e=>{
   beats:{analyse:analyseBeats,autoCut:applyAutoCut,times:beatTimeList,state:()=>beatUI},
   exports:{state:()=>expUI,estimate:exportEstimate,preset:resolvedPreset,downloadCover,probe:probeFastExport,last:()=>lastExport},
   captions:{applyTranscript,importText:importSubtitleText,state:()=>capUI,
-   srt:()=>H.cuesToSrt(captions().cues),vtt:()=>H.cuesToVtt(captions().cues)}};
+   srt:()=>H.cuesToSrt(captions().cues),vtt:()=>H.cuesToVtt(captions().cues)},
+  transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
+   render:renderTranscriptPanel,words:transcriptWords}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();
