@@ -2160,7 +2160,7 @@ document.addEventListener('keydown',e=>{
  if(saved&&saved.clips&&saved.clips.length){project=saved;await ensureMedia();
   sel={kind:'clip',id:project.clips[0].id};refresh();}
  else await loadSample();
- if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+ if('serviceWorker' in navigator)navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update().catch(function () {}); }).catch(()=>{});
  window.__cutlab={get project(){return project;},render,total,loadSample,
   setPlayhead:t=>{playhead=t;render(t);},get playhead(){return playhead;},
   get playing(){return playing;},helpers:H,
@@ -2174,3 +2174,11 @@ document.addEventListener('keydown',e=>{
    render:renderTranscriptPanel,words:transcriptWords}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();
+
+/* SW update: reload once when a new version takes over. */
+if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+  var __hadSW = !!navigator.serviceWorker.controller, __relSW = false;
+  navigator.serviceWorker.addEventListener("controllerchange", function () {
+    if (__hadSW && !__relSW) { __relSW = true; location.reload(); }
+  });
+}
