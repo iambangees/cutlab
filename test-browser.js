@@ -307,6 +307,90 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
   const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
   return EMOJI.test(document.getElementById('transcriptCard').textContent);});
  log('no emoji in transcript card (DOM scan)',!emojiInTx);
+
+ // Day 7: overlay (PiP) track
+ log('sample overlay on its own track',
+  await page.evaluate(()=>window.__cutlab.project.overlays.length)===1&&
+  await page.$$eval('#trackOverlay .tclip',n=>n.length)===1);
+ await page.evaluate(()=>{const p=window.__cutlab.project;
+  p.overlays[0].start=.4;p.overlays[0].dur=4;
+  window.__cutlab.setPlayhead(1.5);
+  document.querySelector('#tabs button[data-tab="media"]').click();
+  const n=document.querySelector('#trackOverlay .tclip');
+  n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:300,clientY:600}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:300,clientY:600}));});
+ await sleep(350);
+ log('overlay props open with 9 layouts',
+  await page.$$eval('#overlayProps .ovLayout',n=>n.length)===9);
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-ovlayout="circle-cam"]').click());
+ await sleep(250);
+ log('circle cam layout applied',await page.evaluate(()=>{
+  const o=window.__cutlab.project.overlays[0];
+  return o.shape==='circle'&&o.layout==='circle-cam'&&o.x>.7;}));
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-ovblend="screen"]').click());
+ await sleep(200);
+ log('screen blend applied',await page.evaluate(()=>
+  window.__cutlab.project.overlays[0].blend==='screen'));
+ await page.evaluate(()=>{document.querySelector('#overlayProps [data-ovlayout="reaction-br"]').click();
+  document.querySelector('#overlayProps [data-ovblend="normal"]').click();
+  window.__cutlab.setPlayhead(1.5);});
+ await sleep(250);
+ const ovPx=await page.evaluate(()=>{
+  const c=document.getElementById('preview'),x=c.getContext('2d');
+  const o=window.__cutlab.project.overlays[0];
+  const px=()=>Array.from(x.getImageData(Math.floor(o.x*c.width),Math.floor(o.y*c.height),1,1).data);
+  window.__cutlab.render(1.5,true);const withOv=px();
+  const keep=o.start;o.start=99;window.__cutlab.render(1.5,true);const without=px();
+  o.start=keep;window.__cutlab.render(1.5,true);
+  return{withOv,without};});
+ log('overlay actually paints over main clip',
+  ovPx.withOv.join()!==ovPx.without.join(),JSON.stringify(ovPx));
+ const ovBeforeDrag=await page.evaluate(()=>window.__cutlab.project.overlays[0].x);
+ await page.evaluate(()=>{
+  const c=document.getElementById('preview'),r=c.getBoundingClientRect();
+  const o=window.__cutlab.project.overlays[0];
+  const cx=r.left+o.x*r.width,cy=r.top+o.y*r.height;
+  c.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:cx,clientY:cy,pointerId:1}));
+  window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:cx-r.width*.25,clientY:cy,pointerId:1}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:cx-r.width*.25,clientY:cy,pointerId:1}));});
+ await sleep(350);
+ const ovAfterDrag=await page.evaluate(()=>window.__cutlab.project.overlays[0].x);
+ log('dragging preview moves overlay (snaps left corner)',
+  ovAfterDrag<ovBeforeDrag-.2,ovBeforeDrag+' -> '+ovAfterDrag);
+ await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
+  o.x=.76;o.y=.64;window.__cutlab.setPlayhead(1.5);
+  document.getElementById('overlayProps').scrollIntoView();});
+ await sleep(300);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-overlay.png')});
+ const ovCountBefore=await page.evaluate(()=>window.__cutlab.project.overlays.length);
+ const overlayInput=await page.$('#overlayInput');
+ await overlayInput.uploadFile(mp4Path);
+ await page.waitForFunction(n=>window.__cutlab.project.overlays.length===n+1,
+  {timeout:15000},ovCountBefore);
+ const upOv=await page.evaluate(()=>{const o=window.__cutlab.project.overlays.at(-1);
+  return{type:o.type,volume:o.volume,ratio:o.ratio,dur:o.dur};});
+ log('video imported as overlay, muted by default, real ratio',
+  upOv.type==='video'&&upOv.volume===0&&Math.abs(upOv.ratio-270/480)<.02&&upOv.dur>0,
+  JSON.stringify(upOv));
+ await page.evaluate(()=>{const p=window.__cutlab.project,o=p.overlays.at(-1);
+  o.start=0;o.dur=4;window.__cutlab.setPlayhead(1.5);});
+ await sleep(200);
+ await page.click('#splitBtn');await sleep(400);
+ log('split works on overlay',await page.evaluate(()=>
+  window.__cutlab.project.overlays.length)===ovCountBefore+2);
+ await page.click('#delBtn');await sleep(300);
+ log('delete works on overlay piece',await page.evaluate(()=>
+  window.__cutlab.project.overlays.length)===ovCountBefore+1);
+ const emojiInOv=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.getElementById('overlayProps').textContent);});
+ log('no emoji in overlay props (DOM scan)',!emojiInOv);
+ /* clean up for export section: keep only the sample overlay, inside 2s */
+ await page.evaluate(()=>{const p=window.__cutlab.project;
+  p.overlays=p.overlays.slice(0,1);
+  Object.assign(p.overlays[0],{start:.2,dur:1.6,layout:'reaction-br',
+   x:.76,y:.67,size:.42,shape:'rounded',blend:'normal'});});
+
  // Day 3: export presets + cover picker, then a real short export
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.clips[0].preset='none';p.clips[0].effect='none';p.clips[0].transition='none';p.clips[0].adj={};p.audios[0].dur=2;});
  try{const cdp=await page.createCDPSession();
@@ -424,6 +508,11 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflowTx=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with transcript card',!overflowTx);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-transcript-mobile.png')});
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="media"]').click();
+  document.getElementById('overlayProps').scrollIntoView();});await sleep(400);
+ const overflowOv=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with overlay props',!overflowOv);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-overlay-mobile.png')});
  await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('exportBtn').click();});await sleep(900);
  const overflow4=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with export modal',!overflow4);

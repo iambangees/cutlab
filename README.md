@@ -5,6 +5,16 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Day 7 sprint — overlay track / PiP (2026-12-21)
+
+Media tab → **Add overlay video / photo**: a second layer floats over the main clip
+on its own timeline track — reaction cam, duet, split screen, logo bug. 9 layout
+presets with diagrams, drag on the preview (snaps to centre/corners) with a corner
+resize handle, rounded/square/circle shapes, border width + colours, 7 blend modes,
+6 entrance animations, shadow/flip/fit toggles, and volume (muted by default).
+Split/Duplicate/Delete, silence/transcript ripple, cover picker and both export
+engines all include overlays; the sample project ships a reaction-cam overlay.
+
 ## Day 6 sprint — transcript editing (2026-12-20)
 
 Tools tab → **Transcript editing**: edit the video like a document. Every caption word

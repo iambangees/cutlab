@@ -49,6 +49,11 @@
     <button class="big" id="addMediaBtn"><span data-icon="plus"></span> Add video / photo</button>
     <input type="file" id="mediaInput" accept="video/*,image/*" multiple hidden>
     <button class="ghost" id="sampleBtn"><span data-icon="sparkles"></span> Load sample project</button>
+    <div class="propHead"><span data-icon="pip" data-icon-size="15"></span>Overlay track (picture-in-picture)</div>
+    <button class="big" id="addOverlayBtn"><span data-icon="pip"></span> Add overlay video / photo</button>
+    <input type="file" id="overlayInput" accept="video/*,image/*" multiple hidden>
+    <p class="note"><span data-icon="move" data-icon-size="14"></span><span>Reaction cam, duet, split screen, logo. Drag it on the preview to move, drag its corner to resize. Overlay sound starts muted — raise it below if you want it.</span></p>
+    <div id="overlayProps" class="props"></div>
     <p class="note"><span data-icon="lock" data-icon-size="14"></span> Files stay on your device. Projects autosave in this browser.</p>
    </div>
    <div class="tabpage" id="tab-text">
@@ -191,6 +196,7 @@
   <div id="timelineScroll"><div id="timeline">
    <div id="ruler"></div>
    <div class="track" id="trackMain"><span class="tlabel"><span data-icon="film" data-icon-size="14"></span>Video</span></div>
+   <div class="track slim" id="trackOverlay"><span class="tlabel"><span data-icon="pip" data-icon-size="14"></span>Overlay</span></div>
    <div class="track slim" id="trackText"><span class="tlabel"><span data-icon="type" data-icon-size="14"></span>Text</span></div>
    <div class="track slim" id="trackCaptions"><span class="tlabel"><span data-icon="captions" data-icon-size="14"></span>Captions</span></div>
    <div class="track slim" id="trackAudio"><span class="tlabel"><span data-icon="music" data-icon-size="14"></span>Audio</span></div>
@@ -199,7 +205,7 @@
  </section>
 </main>
 <footer><a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees →</a>
-<span class="note">Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
+<span class="note">Overlay track puts a second video over the first (reaction, duet, split screen) with layouts, shapes and blend modes. Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
 
 <div id="modal" hidden><div class="sheet">
  <h3 id="modalTitle">Export</h3><div id="modalBody"></div>

@@ -158,6 +158,21 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   transcript-card scan, 360px no overflow, real export still green).
 - **Day 7 — Overlay track (PiP).** Second video/image track, drag/resize on preview, rounded
   corners, border, blend modes. *Unlocks reaction/duet/green-screen layouts.*
+  ✅ **Done 2026-12-21.** Media tab: add overlay video/photo (real source ratio read before
+  it lands, sound muted by default so no double-audio surprise) onto its own timeline track
+  (drag to move, edge handles trim start/length, Split/Duplicate/Delete work on it).
+  9 layout presets with diagrams (reaction corners, circle cam, top cam, split left/right,
+  bottom banner, full screen, logo bug), drag on the preview with centre/corner snapping +
+  pink corner resize handle (selection outline is preview-only, never burned into export),
+  shapes (rounded/square/circle), size/position/corner-radius/rotation/opacity sliders,
+  border width + 7 swatches + custom colour, 7 blend modes (screen/multiply explained),
+  6 entrance animations, shadow/flip/fit-whole-frame toggles, start/length/volume controls.
+  Sample project ships a reaction-cam overlay. Playback, realtime + fast export (exact-frame
+  seek + offline audio mix at overlay volume), cover picker, and silence/transcript ripple
+  all include overlays. Verified: 192/192 unit + 121/121 browser (layout/blend apply, overlay
+  paints over main clip pixel-checked, preview drag moves it, real video import muted with
+  true ratio, split/delete, no-emoji overlay-props scan, 360px no overflow, real export
+  with overlay present still green).
 - **Day 8 — Keyframes.** Position/scale/rotation/opacity keyframes for overlays+text with
   easing curves + graph-lite; animation presets (pop-in, slide, zoom) as keyframe bundles.
 - **Day 9 — Background removal + chroma.** MediaPipe selfie cutout (blur/replace/transparent),

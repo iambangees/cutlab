@@ -397,4 +397,41 @@ ok('remapCues removes fully-cut cues',(()=>{
 ok('transcript + search + eraser icons exist',
  ['transcript','search','eraser'].every(n=>H.ICONS[n]));
 
+/* Day 7: overlay / PiP */
+ok('overlay layouts >=8 with geometry',H.OVERLAY_LAYOUTS.length>=8&&
+ H.OVERLAY_LAYOUTS.every(l=>l.x>=0&&l.x<=1&&l.y>=0&&l.y<=1&&l.size>0&&l.shape));
+ok('overlay layout ids unique',new Set(H.OVERLAY_LAYOUTS.map(l=>l.id)).size===H.OVERLAY_LAYOUTS.length);
+const ov0={id:'o',start:1,dur:4,trimStart:2,speed:2,ratio:16/9,x:.5,y:.5,size:.4};
+const ovSplit=H.applyOverlayLayout(ov0,'split-right');
+ok('apply split layout pins half + full height',ovSplit.x===.75&&ovSplit.size===.5&&
+ ovSplit.hFrac===1&&ovSplit.shape==='rect'&&ovSplit.start===1&&ovSplit.trimStart===2);
+ok('apply unknown layout is no-op copy',H.applyOverlayLayout(ov0,'nope').x===.5);
+const rSplit=H.overlayRect(ovSplit,1080,1920);
+ok('split rect = right half full height',rSplit.x===540&&rSplit.w===540&&rSplit.y===0&&rSplit.h===1920);
+const rWide=H.overlayRect({x:.5,y:.5,size:.5,ratio:16/9},1000,1000);
+ok('ratio rect height from source ratio',rWide.w===500&&Math.abs(rWide.h-281.25)<.01&&
+ Math.abs(rWide.cy-500)<.01);
+const rCircle=H.overlayRect({x:.77,y:.78,size:.38,shape:'circle',ratio:16/9},405,720);
+ok('circle rect is square',Math.abs(rCircle.w-rCircle.h)<.01);
+ok('overlayAt window',H.overlayAt([ov0],0.9).length===0&&
+ H.overlayAt([ov0],1).length===1&&H.overlayAt([ov0],5).length===0);
+ok('overlaySourceTime speed-aware',H.overlaySourceTime(ov0,3)===6);
+const ovClamped=H.clampOverlay({x:2,y:-1,size:9,rotation:90,opacity:2,radius:2,borderW:99,volume:5});
+ok('clampOverlay bounds everything',ovClamped.x===1.2&&ovClamped.y===-.2&&
+ ovClamped.size===1.6&&ovClamped.rotation===45&&ovClamped.opacity===1&&
+ ovClamped.radius===.5&&ovClamped.borderW===16&&ovClamped.volume===1);
+ok('blend modes map to canvas ops',H.OVERLAY_BLENDS.length>=6&&
+ H.overlayBlend('screen').css==='screen'&&H.overlayBlend('nope').css==='source-over');
+ok('overlayAnim pop grows in',H.overlayAnim('pop',0).scale<.75&&
+ Math.abs(H.overlayAnim('pop',1).scale-1)<.01&&H.overlayAnim('pop',0).opacity===0);
+ok('overlayAnim slide offsets settle',H.overlayAnim('slide-left',0).dx<-.3&&
+ H.overlayAnim('slide-left',1).dx===0&&H.overlayAnim('none',0).opacity===1);
+ok('pointInOverlay centre + outside',H.pointInOverlay(
+ {x:.76,y:.76,size:.42,ratio:4/3,shape:'rounded'},.76,.76,9/16)===true&&
+ H.pointInOverlay({x:.76,y:.76,size:.42,ratio:4/3,shape:'rounded'},.1,.1,9/16)===false);
+ok('pointInOverlay circle corner misses',H.pointInOverlay(
+ {x:.5,y:.5,size:.4,shape:'circle'},.5,.5,1)===true&&
+ H.pointInOverlay({x:.5,y:.5,size:.4,shape:'circle'},.69,.69,1)===false);
+ok('pip + blend + flip icons exist',['pip','blend','flip'].every(n=>H.ICONS[n]));
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);
