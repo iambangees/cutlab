@@ -126,6 +126,9 @@ var ICONS={
  fileVideo:'<path d="M6 2.8h8L19 8v12.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.2V4.3A1.5 1.5 0 0 1 6 2.8Z"/><path d="M13.8 2.8V8H19"/><path d="m10.2 11.8 4.3 2.5-4.3 2.5Z"'+F+'/>',
  transcript:'<path d="M4 4.5h12M4 9h16M4 13.5h8"/><circle cx="13.5" cy="19" r="2.1"/><circle cx="19.5" cy="19" r="2.1"/><path d="M14.9 17.4 20 11.5M18.1 17.4 13 11.5"/>',
  search:'<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.6-4.6"/>',
+ pip:'<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><rect x="12.5" y="11.5" width="6.5" height="5.5" rx="1.4" fill="currentColor" stroke="none"/>',
+ blend:'<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/>',
+ flip:'<path d="M12 3.5v17" stroke-dasharray="2.4 2.6"/><path d="M9.5 7 5 12l4.5 5Z"/><path d="m14.5 7 4.5 5-4.5 5Z" fill="currentColor" stroke="none"/>',
  eraser:'<path d="m7.2 20.5-3.7-3.7a2 2 0 0 1 0-2.8l8.6-8.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8l-5.4 5.4"/><path d="M7.5 20.5H21"/><path d="m8.5 11.5 5.5 5.5"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
@@ -935,6 +938,82 @@ function remapCues(cues,segments,deletedIdx){
  return out;
 }
 
+/* ================= OVERLAY / PiP TRACK (Day 7) =================
+   A second video/image layer over the main clip: reaction cam, duet,
+   split screen, logo bug. Geometry is in fractions of the canvas so
+   it survives aspect/export-size changes. x/y = centre, size = width
+   as a fraction of canvas width, hFrac optionally pins height as a
+   fraction of canvas height (split/full layouts), ratio = source
+   width/height used when hFrac is unset. Pure maths, unit-tested. */
+var OVERLAY_LAYOUTS=[
+ {id:'reaction-br',name:'Reaction corner',x:.76,y:.76,size:.42,hFrac:null,shape:'rounded',radius:.12},
+ {id:'reaction-bl',name:'Corner left',x:.24,y:.76,size:.42,hFrac:null,shape:'rounded',radius:.12},
+ {id:'circle-cam',name:'Circle cam',x:.77,y:.78,size:.38,hFrac:null,shape:'circle',radius:.5},
+ {id:'top-cam',name:'Top cam',x:.5,y:.2,size:.58,hFrac:null,shape:'rounded',radius:.1},
+ {id:'split-right',name:'Split right',x:.75,y:.5,size:.5,hFrac:1,shape:'rect',radius:0},
+ {id:'split-left',name:'Split left',x:.25,y:.5,size:.5,hFrac:1,shape:'rect',radius:0},
+ {id:'banner',name:'Bottom banner',x:.5,y:.87,size:.94,hFrac:.22,shape:'rounded',radius:.08},
+ {id:'full',name:'Full screen',x:.5,y:.5,size:1,hFrac:1,shape:'rect',radius:0},
+ {id:'logo-bug',name:'Logo bug',x:.86,y:.1,size:.2,hFrac:null,shape:'rounded',radius:.14}
+];
+function overlayLayout(id){for(var i=0;i<OVERLAY_LAYOUTS.length;i++)if(OVERLAY_LAYOUTS[i].id===id)return OVERLAY_LAYOUTS[i];return null;}
+function applyOverlayLayout(ov,id){var l=overlayLayout(id);if(!l)return Object.assign({},ov);
+ return Object.assign({},ov,{layout:l.id,x:l.x,y:l.y,size:l.size,hFrac:l.hFrac,shape:l.shape,radius:l.radius,rotation:0});}
+var OVERLAY_SHAPES=[{id:'rounded',name:'Rounded'},{id:'rect',name:'Square corners'},{id:'circle',name:'Circle'}];
+var OVERLAY_BLENDS=[
+ {id:'normal',name:'Normal',css:'source-over'},
+ {id:'screen',name:'Screen',css:'screen'},
+ {id:'multiply',name:'Multiply',css:'multiply'},
+ {id:'overlay',name:'Overlay',css:'overlay'},
+ {id:'lighten',name:'Lighten',css:'lighten'},
+ {id:'darken',name:'Darken',css:'darken'},
+ {id:'difference',name:'Difference',css:'difference'}
+];
+function overlayBlend(id){for(var i=0;i<OVERLAY_BLENDS.length;i++)if(OVERLAY_BLENDS[i].id===id)return OVERLAY_BLENDS[i];return OVERLAY_BLENDS[0];}
+var OVERLAY_ANIMS=['none','fade','pop','slide-left','slide-right','rise'];
+/* Entrance animation: first 0.45s. Returns opacity + centre offsets
+   as canvas fractions + scale multiplier. */
+function overlayAnim(anim,local){
+ var p=clamp(local/0.45,0,1),e=1-Math.pow(1-p,3);
+ if(anim==='fade')return{opacity:e,dx:0,dy:0,scale:1};
+ if(anim==='pop')return{opacity:e,dx:0,dy:0,scale:.7+.3*e+Math.sin(p*Math.PI)*.06};
+ if(anim==='slide-left')return{opacity:e,dx:-(1-e)*.35,dy:0,scale:1};
+ if(anim==='slide-right')return{opacity:e,dx:(1-e)*.35,dy:0,scale:1};
+ if(anim==='rise')return{opacity:e,dx:0,dy:(1-e)*.22,scale:1};
+ return{opacity:1,dx:0,dy:0,scale:1};}
+function overlayRect(ov,w,h){
+ var size=clamp(ov.size==null?.42:ov.size,.05,1.6);
+ var ow=size*w,oh;
+ if(ov.shape==='circle')oh=ow;
+ else if(ov.hFrac)oh=clamp(ov.hFrac,.03,1.2)*h;
+ else oh=ow/clamp(ov.ratio||16/9,.2,5);
+ var cx=(ov.x==null?.76:ov.x)*w,cy=(ov.y==null?.76:ov.y)*h;
+ return{x:cx-ow/2,y:cy-oh/2,w:ow,h:oh,cx:cx,cy:cy};}
+function overlayAt(list,t){return (list||[]).filter(function(o){
+ return t>=o.start&&t<o.start+o.dur;});}
+function overlaySourceTime(ov,t){return (ov.trimStart||0)+Math.max(0,t-ov.start)*(ov.speed||1);}
+/* Keep an overlay reachable: centre can leave the canvas a little
+   (half-offscreen slides) but never get lost entirely. */
+function clampOverlay(ov){
+ var n=Object.assign({},ov);
+ n.x=clamp(n.x==null?.76:n.x,-.2,1.2);n.y=clamp(n.y==null?.76:n.y,-.2,1.2);
+ n.size=clamp(n.size==null?.42:n.size,.08,1.6);
+ n.rotation=clamp(n.rotation||0,-45,45);
+ n.opacity=clamp(n.opacity==null?1:n.opacity,.05,1);
+ n.radius=clamp(n.radius==null?.12:n.radius,0,.5);
+ n.borderW=clamp(n.borderW==null?3:n.borderW,0,16);
+ n.volume=clamp(n.volume==null?0:n.volume,0,1);
+ return n;}
+/* Hit test in canvas fractions, rotation-aware. */
+function pointInOverlay(ov,fx,fy,canvasRatio){
+ var r=overlayRect(ov,1,1/(canvasRatio||9/16));
+ var dx=fx-r.cx,dy=fy/(canvasRatio||9/16)-r.cy; /* fy is a height fraction; rect is in width units */
+ var rot=-(ov.rotation||0)*Math.PI/180;
+ var lx=dx*Math.cos(rot)-dy*Math.sin(rot);
+ var ly=dx*Math.sin(rot)+dy*Math.cos(rot);
+ if(ov.shape==='circle')return (lx*lx+ly*ly)<=(r.w/2)*(r.w/2);
+ return Math.abs(lx)<=r.w/2&&Math.abs(ly)<=r.h/2;}
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -960,5 +1039,12 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  flattenCueWords:flattenCueWords,findFillerWords:findFillerWords,
  searchTranscript:searchTranscript,CUT_TIGHTNESS:CUT_TIGHTNESS,
  cutTightness:cutTightness,mergeCutRanges:mergeCutRanges,
- planTranscriptCuts:planTranscriptCuts,remapCues:remapCues};
+ planTranscriptCuts:planTranscriptCuts,remapCues:remapCues,
+ OVERLAY_LAYOUTS:OVERLAY_LAYOUTS,overlayLayout:overlayLayout,
+ applyOverlayLayout:applyOverlayLayout,OVERLAY_SHAPES:OVERLAY_SHAPES,
+ OVERLAY_BLENDS:OVERLAY_BLENDS,overlayBlend:overlayBlend,
+ OVERLAY_ANIMS:OVERLAY_ANIMS,overlayAnim:overlayAnim,
+ overlayRect:overlayRect,overlayAt:overlayAt,
+ overlaySourceTime:overlaySourceTime,clampOverlay:clampOverlay,
+ pointInOverlay:pointInOverlay};
 });
