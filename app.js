@@ -61,7 +61,7 @@ async function loadSample(){
  project.texts=[{id:H.uid(),text:'CutLab',start:.3,dur:2.4,x:.5,y:.16,size:64,color:'#ffffff',bg:false,anim:'pop',kind:'text',style:'gradient',font:'montserrat'},
   {id:H.uid(),text:'made on my phone',start:3.3,dur:2.4,x:.5,y:.85,size:40,color:'#ffe08a',bg:false,anim:'typewriter',kind:'text',style:'handwritten',font:'caveat'},
   {id:H.uid(),text:'',shape:'flame',start:6.2,dur:2.2,x:.82,y:.2,size:96,color:'#fb923c',bg:false,anim:'pop',kind:'sticker'}];
- project.overlays=[{id:H.uid(),type:'sample',name:'Reaction cam',hue:190,start:.4,dur:8.2,duration:8.2,trimStart:0,speed:1,ratio:4/3,layout:'reaction-br',x:.76,y:.67,size:.42,hFrac:null,shape:'rounded',radius:.12,rotation:0,opacity:1,borderW:3,borderColor:'#ffffff',blend:'normal',anim:'pop',fit:'cover',shadow:true,flip:false,volume:0}];
+ project.overlays=[{id:H.uid(),type:'sample',name:'Reaction cam',hue:190,start:.4,dur:8.2,duration:8.2,trimStart:0,speed:1,ratio:4/3,layout:'reaction-br',x:.76,y:.67,size:.42,hFrac:null,shape:'rounded',radius:.12,rotation:0,opacity:1,borderW:3,borderColor:'#ffffff',blend:'normal',anim:'pop',fit:'cover',shadow:true,flip:false,volume:0,kf:H.kfPresetKf('float',8.2,{x:.76,y:.67})}];
  project.captions={cues:[
   {id:H.uid(),start:.3,end:2.7,text:'Welcome to CutLab',words:[{w:'Welcome',start:.3,end:1.1},{w:'to',start:1.1,end:1.5},{w:'CutLab',start:1.5,end:2.7}]},
   {id:H.uid(),start:3.3,end:5.7,text:'captions made on my phone',words:[{w:'captions',start:3.3,end:4.1},{w:'made',start:4.1,end:4.6},{w:'on',start:4.6,end:4.9},{w:'my',start:4.9,end:5.2},{w:'phone',start:5.2,end:5.7}]},
@@ -124,6 +124,7 @@ function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
 /* ---------- Day 7: overlay (PiP) compositor ---------- */
 function drawOverlay(ov,t,w,h){
  const local=t-ov.start,anim=H.overlayAnim(ov.anim,local);
+ ov=H.kfApplyOverlay(ov,local); /* Day 8: keyframed transform */
  const r=H.overlayRect(ov,w,h);
  const cx=r.cx+anim.dx*w,cy=r.cy+anim.dy*h;
  const ow=r.w*anim.scale,oh=r.h*anim.scale;
@@ -166,8 +167,9 @@ function drawOverlay(ov,t,w,h){
 }
 function drawOverlaySelection(t,w,h){
  if(sel.kind!=='overlay')return;
- const ov=overlays().find(o=>o.id===sel.id);
- if(!ov||t<ov.start||t>=ov.start+ov.dur)return;
+ const found=overlays().find(o=>o.id===sel.id);
+ if(!found||t<found.start||t>=found.start+found.dur)return;
+ const ov=H.kfApplyOverlay(found,t-found.start);
  const r=H.overlayRect(ov,w,h);
  ctx.save();
  ctx.translate(r.cx,r.cy);ctx.rotate((ov.rotation||0)*Math.PI/180);ctx.translate(-r.cx,-r.cy);
@@ -224,13 +226,15 @@ function render(t,skipDom){
  if(!skipDom){$('#timeLabel').textContent=H.fmtTime(t)+' / '+H.fmtTime(total());
   const ph=$('#playhead');if(ph)ph.style.left=(56+t*pxPerSec)+'px';
   $('#stageHint').style.display=project.clips.length?'none':'flex';
-  updateTranscriptActive(t);}}
+  updateTranscriptActive(t);updateKfPlayhead();}}
 function drawText(tx,t,w,h){
  const local=t-tx.start,a=H.textAnim(tx.anim,local,tx.dur);
- const st=H.textStyle(tx.style);
- ctx.save();ctx.globalAlpha=a.opacity;
+ const st=H.textStyle(tx.style),kf=H.kfSample(tx,local); /* Day 8 */
+ ctx.save();ctx.globalAlpha=a.opacity*H.clamp(kf.opacity,0,1);
  const size=tx.size*(w/405)*((st&&st.sizeBoost)||1);
- ctx.translate(tx.x*w,tx.y*h+a.dy*(h/720));ctx.scale(a.scale,a.scale);
+ ctx.translate(kf.x*w,kf.y*h+a.dy*(h/720));
+ ctx.scale(a.scale*kf.scale,a.scale*kf.scale);
+ if(kf.rot)ctx.rotate(kf.rot*Math.PI/180);
  if(st&&st.rotate)ctx.rotate(st.rotate);
  if(tx.kind==='sticker'&&tx.shape){const shape=H.stickerShape(tx.shape);
   if(shape){ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=size*.12;ctx.shadowOffsetY=size*.04;
@@ -315,12 +319,12 @@ function renderTimeline(){
   else if(m&&m.thumb)n.querySelector('.thumb').style.backgroundImage='url('+m.thumb+')';
   attachClipDrag(n,c,'clip');main.appendChild(n);acc+=d;});
  const to=$('#trackOverlay');if(to){to.querySelectorAll('.tclip').forEach(n=>n.remove());
-  overlays().forEach(ov=>{const n=el('<div class="tclip overlay'+(sel.id===ov.id?' sel':'')+'"><span class="cap"></span><div class="handle l"></div><div class="handle r"></div></div>');
+  overlays().forEach(ov=>{const n=el('<div class="tclip overlay'+(sel.id===ov.id?' sel':'')+'"><span class="cap"></span>'+kfDiamonds(ov)+'<div class="handle l"></div><div class="handle r"></div></div>');
    n.style.left=(ov.start*pxPerSec)+'px';n.style.width=Math.max(28,ov.dur*pxPerSec-3)+'px';
    n.querySelector('.cap').textContent=ov.name;n.title=ov.name+' overlay';
    attachClipDrag(n,ov,'overlay');to.appendChild(n);});}
  const tt=$('#trackText');tt.querySelectorAll('.tclip').forEach(n=>n.remove());
- project.texts.forEach(tx=>{const n=el('<div class="tclip text'+(sel.id===tx.id?' sel':'')+'"><span class="cap"></span></div>');
+ project.texts.forEach(tx=>{const n=el('<div class="tclip text'+(sel.id===tx.id?' sel':'')+'"><span class="cap"></span>'+kfDiamonds(tx)+'</div>');
   n.style.left=(tx.start*pxPerSec)+'px';n.style.width=Math.max(28,tx.dur*pxPerSec-3)+'px';
   n.querySelector('.cap').textContent=tx.shape?(H.stickerShape(tx.shape)||{}).name+' sticker':tx.text;attachClipDrag(n,tx,'text');tt.appendChild(n);});
  const tc=$('#trackCaptions');if(tc){tc.querySelectorAll('.tclip').forEach(n=>n.remove());
@@ -377,7 +381,8 @@ function attachClipDrag(node,item,kind){
    else if(kind==='overlay'&&handle==='left'){
     const nd=H.clamp(dx,-orig.start,orig.dur-.3);
     item.start=orig.start+nd;item.dur=orig.dur-nd;
-    item.trimStart=Math.max(0,(orig.trimStart||0)+nd*(item.speed||1));}
+    item.trimStart=Math.max(0,(orig.trimStart||0)+nd*(item.speed||1));
+    if(orig.kf)item.kf=H.kfRemap(orig.kf,nd,item.dur,H.kfBase(orig));}
    else if(kind==='text'||kind==='audio'||kind==='overlay'){
     const pts=[0,playhead].concat(beatSnapOn()?beatTimeList():[]);
     item.start=Math.max(0,H.snapTime(orig.start+dx,pts,Math.max(.12,14/pxPerSec)));}
@@ -415,6 +420,7 @@ $('#splitBtn').onclick=async()=>{
    snapshot();const cut=playhead-ov.start;
    const b=Object.assign({},ov,{id:H.uid(),start:playhead,dur:ov.dur-cut,
     trimStart:(ov.trimStart||0)+cut*(ov.speed||1)});
+   if(ov.kf){const parts=H.kfSplit(ov,cut);ov.kf=parts[0];b.kf=parts[1];}
    ov.dur=cut;overlays().push(b);
    if(mediaEls[ov.id])mediaEls[b.id]=mediaEls[ov.id];
    const sb=await blobGet(ov.id);if(sb)await blobSet(b.id,sb);
@@ -431,9 +437,9 @@ $('#dupBtn').onclick=async()=>{snapshot();
   project.clips.splice(project.clips.indexOf(selClip())+1,0,c);
   if(mediaEls[sel.id])mediaEls[c.id]=mediaEls[sel.id];
   const db=await blobGet(sel.id);if(db)await blobSet(c.id,db);sel.id=c.id;}
- else if(sel.kind==='text'){const t=project.texts.find(x=>x.id===sel.id);if(t){const n=Object.assign({},t,{id:H.uid(),start:t.start+.3});project.texts.push(n);sel.id=n.id;}}
+ else if(sel.kind==='text'){const t=project.texts.find(x=>x.id===sel.id);if(t){const n=Object.assign({},t,{id:H.uid(),start:t.start+.3,kf:t.kf?JSON.parse(JSON.stringify(t.kf)):null});project.texts.push(n);sel.id=n.id;}}
  else if(sel.kind==='overlay'){const o=overlays().find(x=>x.id===sel.id);
-  if(o){const n=Object.assign({},o,{id:H.uid(),name:o.name+' copy',start:o.start+o.dur});
+  if(o){const n=Object.assign({},o,{id:H.uid(),name:o.name+' copy',start:o.start+o.dur,kf:o.kf?JSON.parse(JSON.stringify(o.kf)):null});
    if(mediaEls[o.id])mediaEls[n.id]=mediaEls[o.id];
    const db=await blobGet(o.id);if(db)await blobSet(n.id,db);
    overlays().push(n);sel.id=n.id;}}
@@ -490,10 +496,10 @@ canvas.addEventListener('pointerdown',e=>{
  const act=H.overlayAt(overlays(),playhead);
  let hit=null;
  for(let i=act.length-1;i>=0;i--)
-  if(H.pointInOverlay(act[i],fx,fy,ratio)){hit=act[i];break;}
+  if(H.pointInOverlay(H.kfApplyOverlay(act[i],playhead-act[i].start),fx,fy,ratio)){hit=act[i];break;}
  if(!hit)return;
  sel={kind:'overlay',id:hit.id};renderTimeline();renderProps();render(playhead);
- const r=H.overlayRect(hit,1,1/ratio);
+ const r=H.overlayRect(H.kfApplyOverlay(hit,playhead-hit.start),1,1/ratio);
  const nearCorner=Math.abs(fx-(r.x+r.w))<.07&&Math.abs(fy-(r.y+r.h)*ratio)<.05;
  const mode=nearCorner?'resize':'move';
  const startFx=fx,startFy=fy,orig=JSON.parse(JSON.stringify(hit));
@@ -502,13 +508,25 @@ canvas.addEventListener('pointerdown',e=>{
  function mv(ev){
   const nx=(ev.clientX-rect.left)/rect.width,ny=(ev.clientY-rect.top)/rect.height;
   if(!snapped&&(Math.abs(nx-startFx)>.004||Math.abs(ny-startFy)>.004)){snapshot();snapped=true;}
+  const local=H.clamp(playhead-orig.start,0,orig.dur);
+  const eff=H.kfSample(orig,local);
   if(mode==='move'){
-   hit.x=orig.x+(nx-startFx);hit.y=orig.y+(ny-startFy);
+   let vx=eff.x+(nx-startFx),vy=eff.y+(ny-startFy);
    /* gentle snap to centre lines and safe margins */
-   [0.5,0.24,0.76].forEach(v=>{if(Math.abs(hit.x-v)<.018)hit.x=v;});
-   [0.5,0.2,0.76,0.87].forEach(v=>{if(Math.abs(hit.y-v)<.018)hit.y=v;});
+   [0.5,0.24,0.76].forEach(v=>{if(Math.abs(vx-v)<.018)vx=v;});
+   [0.5,0.2,0.76,0.87].forEach(v=>{if(Math.abs(vy-v)<.018)vy=v;});
+   vx=H.clamp(vx,-.2,1.2);vy=H.clamp(vy,-.2,1.2);
+   /* Day 8 auto-key: with position keyframes, dragging writes a
+      keyframe at the playhead instead of moving the base. */
+   if(H.kfHas(orig,'x')||H.kfHas(orig,'y')){
+    H.kfUpsert(hit,'x',local,vx);H.kfUpsert(hit,'y',local,vy);
+   }else{hit.x=vx;hit.y=vy;hit.layout=null;}
   }else{
-   hit.size=(orig.size||.42)+(nx-startFx)*2;
+   const baseSize=orig.size||.42;
+   const newEff=baseSize*eff.scale+(nx-startFx)*2;
+   if(H.kfHas(orig,'scale')){
+    H.kfUpsert(hit,'scale',local,H.clamp(newEff/baseSize,.1,2.5));
+   }else{hit.size=newEff;hit.layout=null;}
   }
   Object.assign(hit,H.clampOverlay(hit));
   render(playhead);}
@@ -574,6 +592,198 @@ function stylePreviewCss(st){let css='font-family:'+H.fontStack(st.font)+';font-
  if(st.rotate)css+='transform:rotate('+st.rotate+'rad);display:inline-block;';
  return css;}
 
+
+/* ---------- Day 8: keyframes ---------- */
+const kfUI={group:'pos',overlay:{itemId:null,t:null},text:{itemId:null,t:null}};
+function kfDiamonds(item){
+ return H.kfTimes(item).filter(t=>t<=item.dur+.01).slice(0,40).map(t=>
+  '<span class="kfDiamond" style="left:'+(item.dur?t/item.dur*100:0)+'%"></span>').join('');}
+function kfFmt(prop,v){
+ const f=(H.kfProp(prop)||{}).fmt;
+ if(f==='pct')return Math.round(v*100)+'%';
+ if(f==='deg')return Math.round(v)+'°';
+ return v.toFixed(2)+'×';}
+function kfPanelHtml(item,kind){
+ const st=kfUI[kind];
+ if(st.itemId!==item.id){st.itemId=item.id;st.t=null;}
+ const group=H.kfGroup(kfUI.group);
+ const local=playhead-item.start;
+ const inside=local>=-.001&&local<=item.dur+.001;
+ const times=H.kfTimes(item),count=H.kfTotal(item);
+ let selT=null;
+ if(st.t!=null&&times.some(t=>Math.abs(t-st.t)<=.03))selT=st.t;
+ else{const near=times.find(t=>Math.abs(t-local)<=.06);if(near!=null)selT=near;}
+ const base=H.kfBase(item);
+ const colors={x:'#ff4d8d',y:'#22d3ee',scale:'#ff4d8d',rot:'#fbbf24',opacity:'#34d399'};
+ /* graph-lite: sampled curve per property in the group */
+ const series=group.props.map(prop=>({prop:prop,pts:H.kfGraph(item,prop,41)}));
+ let lo=Infinity,hi=-Infinity;
+ series.forEach(sr=>{sr.pts.forEach(pt=>{lo=Math.min(lo,pt.v);hi=Math.max(hi,pt.v);});
+  lo=Math.min(lo,base[sr.prop]);hi=Math.max(hi,base[sr.prop]);});
+ if(hi-lo<.02){hi+=.01;lo-=.01;}
+ const pad=(hi-lo)*.12;hi+=pad;lo-=pad;
+ const gx=t=>item.dur?H.clamp(t/item.dur,0,1)*100:0;
+ const gy=v=>34-((v-lo)/(hi-lo))*30;
+ const lines=series.map(sr=>'<polyline points="'+
+  sr.pts.map(pt=>gx(pt.t).toFixed(1)+','+gy(pt.v).toFixed(1)).join(' ')+
+  '" fill="none" stroke="'+colors[sr.prop]+'" stroke-width="1.6" stroke-linejoin="round"/>').join('');
+ const dots=group.props.map(prop=>H.kfList(item,prop)
+  .filter(k=>k.t<=item.dur+.01).map(k=>{
+   const cx=gx(k.t),cy=gy(k.v);
+   return '<path d="M'+cx.toFixed(1)+' '+(cy-2.4).toFixed(1)+'L'+(cx+1.7).toFixed(1)+' '+
+    cy.toFixed(1)+'L'+cx.toFixed(1)+' '+(cy+2.4).toFixed(1)+'L'+(cx-1.7).toFixed(1)+' '+
+    cy.toFixed(1)+'Z" fill="'+colors[prop]+'" stroke="#0d0d16" stroke-width=".5"/>';}).join('')).join('');
+ const playX=gx(H.clamp(local,0,item.dur));
+ const groupKfAtSel=selT==null?null:
+  group.props.map(prop=>H.kfAt(item,prop,selT)).find(Boolean);
+ const curEase=groupKfAtSel?groupKfAtSel.e:'smooth';
+ let html='<div class="kfPanel" data-kind="'+kind+'" data-start="'+item.start+
+  '" data-dur="'+item.dur+'">'+
+  '<div class="propHead">'+I('keyframe',15)+'Keyframes'+
+  (count?'<span class="kfCount">'+times.length+' diamond'+(times.length===1?'':'s')+'</span>':'')+
+  '</div>'+
+  '<p class="note">'+I('info',14)+'<span>One-tap animation below, or build your own: move the playhead, add a diamond, move the playhead again and change the value — CutLab tweens between diamonds. '+
+  (kind==='overlay'?'Dragging on the preview auto-keys position.':'Position and size sliders auto-key.')+
+  '</span></p>'+
+  '<div class="kfPresets">'+H.KF_PRESETS.map(pr=>
+   '<button data-kfpreset="'+pr.id+'" title="'+pr.name+' — '+pr.note+'">'+
+   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+pr.path+
+   '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'+
+   '<span>'+pr.name+'</span></button>').join('')+'</div>'+
+  '<div class="chiprow kfGroups">'+H.KF_GROUPS.map(g=>
+   '<button data-kfgroup="'+g.id+'" class="'+(group.id===g.id?'on':'')+'">'+
+   I(g.icon,14)+g.name+'</button>').join('')+'</div>'+
+  '<div class="kfStrip" title="Keyframe strip — tap to seek">'+
+  '<span class="kfStripPlay" style="left:'+playX+'%"></span>'+
+  times.filter(t=>t<=item.dur+.01).map(t=>
+   '<button class="kfMark'+(selT!=null&&Math.abs(t-selT)<=.03?' on':'')+
+   '" data-kftime="'+t+'" style="left:'+gx(t)+'%" title="Keyframe at '+
+   H.fmtTime(item.start+t)+'" aria-label="Keyframe at '+H.fmtTime(item.start+t)+'"></button>').join('')+
+  '</div>'+
+  '<div class="kfGraphWrap">'+I('curve',14)+
+  '<svg class="kfGraph" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true">'+
+  '<line class="kfGraphPlay" x1="'+playX+'" y1="0" x2="'+playX+'" y2="36" stroke="rgba(255,255,255,.55)" stroke-width=".7"/>'+
+  lines+dots+'</svg>'+
+  '<span class="kfRange">'+group.props.map(prop=>
+   '<i style="color:'+colors[prop]+'">'+H.kfProp(prop).name+'</i>').join(' ')+
+  ' · '+kfFmt(group.props[0],lo+pad)+' to '+kfFmt(group.props[0],hi-pad)+'</span></div>'+
+  '<div class="row kfActions">'+
+  '<button data-kfnav="-1" title="Previous keyframe" aria-label="Previous keyframe">'+I('chevronLeft',16)+'</button>'+
+  '<button data-kfadd class="kfAdd" '+(inside?'':'disabled')+' title="Add a '+group.name+' keyframe at the playhead">'+
+  I('keyframe',15)+'Add '+group.name.toLowerCase()+' diamond'+
+  (inside?' at '+H.fmtTime(playhead):'')+'</button>'+
+  '<button data-kfnav="1" title="Next keyframe" aria-label="Next keyframe">'+I('chevronRight',16)+'</button>'+
+  '</div>';
+ if(!inside)html+='<p class="note">'+I('alert',14)+'<span>Playhead is outside this '+
+  (kind==='overlay'?'overlay':'text')+' ('+H.fmtTime(item.start)+'–'+
+  H.fmtTime(item.start+item.dur)+'). Move it inside to add diamonds.</span></p>';
+ if(selT!=null){
+  html+='<div class="kfSel"><div class="propHead">'+I('keyframe',14)+
+   'Diamond at '+H.fmtTime(item.start+selT)+'</div>';
+  if(groupKfAtSel){
+   html+=group.props.map(prop=>{
+     const meta=H.kfProp(prop);
+     const v=H.kfValueAt(H.kfList(item,prop),selT,base[prop]);
+     return '<label><span class="sliderLabel"><span>'+meta.name+'</span><b data-kfval="'+
+      prop+'">'+kfFmt(prop,v)+'</b></span><input type="range" data-kfslider="'+prop+
+      '" data-kft="'+selT+'" min="'+meta.min+'" max="'+meta.max+'" step="'+meta.step+
+      '" value="'+v+'"></label>';}).join('')+
+    '<div class="propHead">'+I('curve',14)+'Curve to next diamond</div>'+
+    '<div class="chiprow">'+H.EASINGS.map(e=>
+     '<button data-kfease="'+e.id+'" data-kft="'+selT+'" class="'+
+     (curEase===e.id?'on':'')+'" title="'+e.name+' — '+e.note+'">'+e.name+'</button>').join('')+
+    '</div><p class="note">'+I('info',14)+'<span>'+H.easing(curEase).note+
+    '. The curve shapes how the value travels to the next diamond.</span></p>'+
+    '<button data-kfdel data-kft="'+selT+'" class="kfDanger">'+I('trash',15)+
+    'Delete this '+group.name.toLowerCase()+' diamond</button>';
+  }else{
+   html+='<p class="note">'+I('info',14)+'<span>No '+group.name.toLowerCase()+
+    ' diamond here yet — Add puts one at the playhead.</span></p>';
+  }
+  html+='</div>';
+ }
+ if(count)html+='<button data-kfclear class="kfDanger">'+I('eraser',15)+
+  'Clear all keyframes ('+count+')</button>';
+ html+='</div>';
+ return html;
+}
+function bindKfPanel(box,item,kind){
+ const panel=box.querySelector('.kfPanel[data-kind="'+kind+'"]');
+ if(!panel)return;
+ const st=kfUI[kind],group=H.kfGroup(kfUI.group);
+ const seekTo=tLocal=>{pause();playhead=H.clamp(item.start+tLocal,0,total());
+  st.t=Math.round(tLocal*1000)/1000;
+  render(playhead);syncMedia(playhead,false);renderProps();};
+ panel.querySelectorAll('[data-kfgroup]').forEach(b=>b.onclick=()=>{
+  kfUI.group=b.dataset.kfgroup;renderProps();});
+ panel.querySelectorAll('[data-kfpreset]').forEach(b=>b.onclick=()=>{
+  snapshot();const pr=H.kfPreset(b.dataset.kfpreset);
+  H.kfApplyPreset(item,b.dataset.kfpreset);
+  item.anim='none'; /* preset replaces the entrance animation */
+  st.t=0;pause();playhead=item.start;
+  renderTimeline();renderProps();render(playhead);syncMedia(playhead,false);save();
+  toast((pr?pr.name:'Animation')+' applied — the diamonds are yours to tweak','keyframe');});
+ panel.querySelectorAll('[data-kftime]').forEach(b=>b.onclick=e=>{
+  e.stopPropagation();seekTo(parseFloat(b.dataset.kftime));});
+ const strip=panel.querySelector('.kfStrip');
+ if(strip)strip.onclick=e=>{
+  const r=strip.getBoundingClientRect();
+  seekTo(H.clamp((e.clientX-r.left)/r.width,0,1)*item.dur);};
+ const add=panel.querySelector('[data-kfadd]');
+ if(add)add.onclick=()=>{
+  const local=H.clamp(playhead-item.start,0,item.dur);
+  snapshot();const eff=H.kfSample(item,local);
+  group.props.forEach(prop=>H.kfUpsert(item,prop,local,eff[prop]));
+  st.t=Math.round(local*1000)/1000;
+  renderTimeline();renderProps();render(playhead);save();
+  toast('Diamond added — move the playhead and change the value','keyframe');};
+ panel.querySelectorAll('[data-kfnav]').forEach(b=>b.onclick=()=>{
+  const dir=+b.dataset.kfnav,local=playhead-item.start,times=H.kfTimes(item);
+  const target=dir<0?times.filter(t=>t<local-.03).pop()
+   :times.find(t=>t>local+.03);
+  if(target==null)return toast(dir<0?'No earlier diamond':'No later diamond','keyframe');
+  seekTo(target);});
+ panel.querySelectorAll('[data-kfslider]').forEach(inp=>{
+  inp.oninput=e=>{
+   const prop=inp.dataset.kfslider,t=parseFloat(inp.dataset.kft);
+   H.kfUpsert(item,prop,t,parseFloat(e.target.value));
+   const lab=panel.querySelector('[data-kfval="'+prop+'"]');
+   if(lab)lab.textContent=kfFmt(prop,parseFloat(e.target.value));
+   render(playhead);save();};
+  inp.onchange=()=>{renderTimeline();renderProps();};});
+ panel.querySelectorAll('[data-kfease]').forEach(b=>b.onclick=()=>{
+  snapshot();const t=parseFloat(b.dataset.kft);
+  group.props.forEach(prop=>{const k=H.kfAt(item,prop,t);if(k)k.e=b.dataset.kfease;});
+  renderProps();render(playhead);save();});
+ const del=panel.querySelector('[data-kfdel]');
+ if(del)del.onclick=()=>{
+  snapshot();const t=parseFloat(del.dataset.kft);
+  group.props.forEach(prop=>H.kfRemoveAt(item,prop,t));
+  st.t=null;renderTimeline();renderProps();render(playhead);save();
+  toast('Diamond deleted','trash');};
+ const clear=panel.querySelector('[data-kfclear]');
+ if(clear)clear.onclick=()=>{
+  snapshot();item.kf=null;st.t=null;
+  renderTimeline();renderProps();render(playhead);save();
+  toast('Keyframes cleared — undo restores','eraser');};
+}
+/* Slider auto-key: with keyframes on a property and the playhead
+   inside the item, the slider writes a diamond at the playhead. */
+function kfSetProp(item,prop,v){
+ const local=playhead-item.start;
+ if(H.kfHas(item,prop)&&local>=-.001&&local<=item.dur+.001){
+  H.kfUpsert(item,prop,H.clamp(local,0,item.dur),v);return true;}
+ if(prop==='rot')item.rotation=v;else item[prop]=v;
+ return false;}
+function updateKfPlayhead(){
+ document.querySelectorAll('.kfPanel').forEach(panel=>{
+  const start=parseFloat(panel.dataset.start),dur=parseFloat(panel.dataset.dur)||1;
+  const frac=H.clamp((playhead-start)/dur,0,1);
+  const sp=panel.querySelector('.kfStripPlay');
+  if(sp)sp.style.left=(frac*100)+'%';
+  const gp=panel.querySelector('.kfGraphPlay');
+  if(gp){gp.setAttribute('x1',frac*100);gp.setAttribute('x2',frac*100);}});}
+
 /* ---------- Day 7: overlay props ---------- */
 function renderOverlayProps(){
  const box=$('#overlayProps');if(!box)return;
@@ -590,6 +800,8 @@ function renderOverlayProps(){
     refresh();syncMedia(playhead,false);};});
   return;
  }
+ const ovLocal=H.clamp(playhead-ov.start,0,ov.dur);
+ const ovEff=H.kfSample(ov,ovLocal); /* Day 8: sliders show the playhead value */
  const diagram=l=>{
   const hh=l.shape==='circle'?l.size*68:(l.hFrac?l.hFrac*100:Math.min(88,l.size*44));
   const ww=l.size*100;
@@ -602,12 +814,12 @@ function renderOverlayProps(){
   '<div class="propHead">'+I('crop',15)+'Shape</div><div class="chiprow">'+
   H.OVERLAY_SHAPES.map(sh=>'<button data-ovshape="'+sh.id+'" class="'+((ov.shape||'rounded')===sh.id?'on':'')+'">'+sh.name+'</button>').join('')+'</div>'+
   '<div class="props">'+
-  '<label><span class="sliderLabel"><span>Size</span><b>'+Math.round((ov.size||.42)*100)+'% of width</b></span><input type="range" id="ovSize" min="0.08" max="1.2" step="0.01" value="'+(ov.size||.42)+'"></label>'+
-  '<div class="grid2"><label>Position X <input type="range" id="ovX" min="-0.1" max="1.1" step="0.01" value="'+ov.x+'"></label>'+
-  '<label>Position Y <input type="range" id="ovY" min="-0.1" max="1.1" step="0.01" value="'+ov.y+'"></label></div>'+
+  '<label><span class="sliderLabel"><span>Size</span><b>'+Math.round((ov.size||.42)*ovEff.scale*100)+'% of width</b></span><input type="range" id="ovSize" min="0.08" max="1.2" step="0.01" value="'+((ov.size||.42)*ovEff.scale)+'"></label>'+
+  '<div class="grid2"><label>Position X <input type="range" id="ovX" min="-0.1" max="1.1" step="0.01" value="'+ovEff.x+'"></label>'+
+  '<label>Position Y <input type="range" id="ovY" min="-0.1" max="1.1" step="0.01" value="'+ovEff.y+'"></label></div>'+
   '<div class="grid2"><label>Corner roundness <input type="range" id="ovRadius" min="0" max="0.5" step="0.01" value="'+(ov.radius==null?.12:ov.radius)+'"></label>'+
-  '<label>Rotation <input type="range" id="ovRot" min="-45" max="45" step="1" value="'+(ov.rotation||0)+'"></label></div>'+
-  '<div class="grid2"><label>Opacity <input type="range" id="ovOp" min="0.1" max="1" step="0.05" value="'+(ov.opacity==null?1:ov.opacity)+'"></label>'+
+  '<label>Rotation <input type="range" id="ovRot" min="-180" max="180" step="1" value="'+ovEff.rot+'"></label></div>'+
+  '<div class="grid2"><label>Opacity <input type="range" id="ovOp" min="0" max="1" step="0.05" value="'+ovEff.opacity+'"></label>'+
   '<label>Border width <input type="range" id="ovBorderW" min="0" max="16" step="1" value="'+(ov.borderW==null?3:ov.borderW)+'"></label></div>'+
   '<label>Border colour</label><div class="ovSwatches">'+
   ['#ffffff','#0b0b12','#ff4d8d','#7c5cff','#22d3ee','#ffd23f','#34d399'].map(c=>
@@ -619,6 +831,7 @@ function renderOverlayProps(){
   '<p class="note">'+I('info',14)+'<span>Screen drops dark backgrounds (glow overlays), Multiply drops light ones. Normal is the everyday PiP.</span></p>'+
   '<div class="propHead">'+I('sparkles',15)+'Entrance</div><div class="chiprow">'+
   H.OVERLAY_ANIMS.map(a=>'<button data-ovanim="'+a+'" class="'+((ov.anim||'none')===a?'on':'')+'">'+a.replace('-',' ')+'</button>').join('')+'</div>'+
+  kfPanelHtml(ov,'overlay')+
   '<div class="props">'+
   '<div class="grid2"><label>Starts at (s) <input type="range" id="ovStart" min="0" max="'+Math.max(1,total())+'" step="0.1" value="'+ov.start+'"></label>'+
   '<label>Length (s) <input type="range" id="ovDur" min="0.3" max="'+Math.max(1,ov.type==='video'?((ov.duration||ov.dur)-(ov.trimStart||0)):30)+'" step="0.1" value="'+ov.dur+'"></label></div>'+
@@ -632,7 +845,9 @@ function renderOverlayProps(){
  const upd=()=>{Object.assign(ov,H.clampOverlay(ov));render(playhead);save();};
  $$('#overlayProps [data-ovlayout]').forEach(b=>b.onclick=()=>{snapshot();
   Object.assign(ov,H.applyOverlayLayout(ov,b.dataset.ovlayout));
-  renderProps();render(playhead);save();});
+  renderProps();render(playhead);save();
+  if(H.kfHas(ov,'x')||H.kfHas(ov,'y')||H.kfHas(ov,'scale'))
+   toast('Layout set — keyframes still drive position and scale','keyframe');});
  $$('#overlayProps [data-ovshape]').forEach(b=>b.onclick=()=>{snapshot();
   ov.shape=b.dataset.ovshape;ov.layout=null;
   if(ov.shape==='circle')ov.radius=.5;renderProps();render(playhead);save();});
@@ -643,12 +858,16 @@ function renderOverlayProps(){
  $$('#overlayProps [data-ovborder]').forEach(b=>b.onclick=()=>{ov.borderColor=b.dataset.ovborder;
   renderProps();render(playhead);save();});
  const bind=(id,fn)=>{const n=$(id);if(n)n.oninput=e=>{fn(parseFloat(e.target.value));upd();};};
- bind('#ovSize',v=>{ov.size=v;ov.layout=null;});
- bind('#ovX',v=>{ov.x=v;ov.layout=null;});
- bind('#ovY',v=>{ov.y=v;ov.layout=null;});
+ bind('#ovSize',v=>{
+  const local=playhead-ov.start;
+  if(H.kfHas(ov,'scale')&&local>=-.001&&local<=ov.dur+.001)
+   H.kfUpsert(ov,'scale',H.clamp(local,0,ov.dur),H.clamp(v/(ov.size||.42),.1,2.5));
+  else{ov.size=v;ov.layout=null;}});
+ bind('#ovX',v=>{if(!kfSetProp(ov,'x',v))ov.layout=null;});
+ bind('#ovY',v=>{if(!kfSetProp(ov,'y',v))ov.layout=null;});
  bind('#ovRadius',v=>ov.radius=v);
- bind('#ovRot',v=>ov.rotation=v);
- bind('#ovOp',v=>ov.opacity=v);
+ bind('#ovRot',v=>kfSetProp(ov,'rot',v));
+ bind('#ovOp',v=>kfSetProp(ov,'opacity',v));
  bind('#ovBorderW',v=>ov.borderW=v);
  bind('#ovVol',v=>ov.volume=v);
  const bc=$('#ovBorderColor');if(bc)bc.oninput=e=>{ov.borderColor=e.target.value;render(playhead);save();};
@@ -657,6 +876,7 @@ function renderOverlayProps(){
  const sh=$('#ovShadow');if(sh)sh.onchange=e=>{ov.shadow=e.target.checked;render(playhead);save();};
  const fl=$('#ovFlip');if(fl)fl.onchange=e=>{ov.flip=e.target.checked;render(playhead);save();};
  const ft=$('#ovFit');if(ft)ft.onchange=e=>{ov.fit=e.target.checked?'contain':'cover';render(playhead);save();};
+ bindKfPanel(box,ov,'overlay');
 }
 
 function renderProps(){
@@ -689,14 +909,16 @@ function renderProps(){
   $('#cpVol').oninput=e=>{c.volume=parseFloat(e.target.value);save();};}
  /* text props */
  const tx=project.texts.find(x=>x.id===sel.id);
+ const txEff=tx?H.kfSample(tx,H.clamp(playhead-tx.start,0,tx.dur)):null;
  if(tx&&tx.shape){
   $('#textProps').innerHTML=
    '<div class="propHead">'+I('sticker',15)+((H.stickerShape(tx.shape)||{}).name||'Shape')+' sticker</div>'+
-   '<label>Size <input type="range" id="tpSize" min="30" max="220" value="'+tx.size+'"></label>'+
-   '<div class="grid2"><label>Position X <input type="range" id="tpX" min="0.05" max="0.95" step="0.01" value="'+tx.x+'"></label>'+
-   '<label>Position Y <input type="range" id="tpY" min="0.05" max="0.95" step="0.01" value="'+tx.y+'"></label></div>'+
+   '<label>Size <input type="range" id="tpSize" min="30" max="220" value="'+(tx.size*txEff.scale)+'"></label>'+
+   '<div class="grid2"><label>Position X <input type="range" id="tpX" min="0.05" max="0.95" step="0.01" value="'+txEff.x+'"></label>'+
+   '<label>Position Y <input type="range" id="tpY" min="0.05" max="0.95" step="0.01" value="'+txEff.y+'"></label></div>'+
    '<div class="propHead">'+I('sparkles',15)+'Animation</div><div class="chiprow">'+['none','fade','pop','slide','bounce'].map(a=>'<button data-anim="'+a+'" class="'+(tx.anim===a?'on':'')+'">'+a+'</button>').join('')+'</div>'+
    '<label>Duration (s) <input type="range" id="tpDur" min="0.5" max="10" step="0.1" value="'+tx.dur+'"></label>'+
+   kfPanelHtml(tx,'text')+
    '<p class="note">'+I('palette',14)+'<span>Recolour it in the Stickers tab.</span></p>';
  }else{
   $('#textProps').innerHTML=tx?
@@ -705,13 +927,14 @@ function renderProps(){
    '<div class="propHead">'+I('type',15)+'Font</div><div id="fontRow">'+
    H.FONTS.map(f=>'<button data-font="'+f.id+'" class="'+((tx.font||'inter')===f.id?'on':'')+'" style="font-family:'+f.stack+'" title="'+f.name+'">'+f.name+'</button>').join('')+'</div>'+
    '<label>Text <input id="tpText" value="'+tx.text.replace(/"/g,'&quot;')+'"></label>'+
-   '<div class="grid2"><label>Size <input type="range" id="tpSize" min="20" max="130" value="'+tx.size+'"></label>'+
+   '<div class="grid2"><label>Size <input type="range" id="tpSize" min="20" max="130" value="'+(tx.size*txEff.scale)+'"></label>'+
    '<label>Colour <input type="color" id="tpColor" value="'+(tx.color&&tx.color[0]==='#'?tx.color:'#ffffff')+'"></label></div>'+
-   '<div class="grid2"><label>Position X <input type="range" id="tpX" min="0.05" max="0.95" step="0.01" value="'+tx.x+'"></label>'+
-   '<label>Position Y <input type="range" id="tpY" min="0.05" max="0.95" step="0.01" value="'+tx.y+'"></label></div>'+
+   '<div class="grid2"><label>Position X <input type="range" id="tpX" min="0.05" max="0.95" step="0.01" value="'+txEff.x+'"></label>'+
+   '<label>Position Y <input type="range" id="tpY" min="0.05" max="0.95" step="0.01" value="'+txEff.y+'"></label></div>'+
    '<div class="propHead">'+I('sparkles',15)+'Animation</div><div class="chiprow">'+['none','fade','pop','slide','typewriter','bounce'].map(a=>'<button data-anim="'+a+'" class="'+(tx.anim===a?'on':'')+'">'+a+'</button>').join('')+'</div>'+
    '<label class="row"><input type="checkbox" id="tpBg" '+(tx.bg?'checked':'')+' style="min-height:auto"> Background pill</label>'+
-   '<label>Duration (s) <input type="range" id="tpDur" min="0.5" max="10" step="0.1" value="'+tx.dur+'"></label>'
+   '<label>Duration (s) <input type="range" id="tpDur" min="0.5" max="10" step="0.1" value="'+tx.dur+'"></label>'+
+   kfPanelHtml(tx,'text')
    :emptyState('type','Add text above, then tap it on the timeline to open the style library.');
  }
  if(tx){
@@ -723,13 +946,19 @@ function renderProps(){
    if(document.fonts&&document.fonts.load)document.fonts.load('700 40px '+H.fontStack(tx.font)).then(()=>render(playhead)).catch(()=>{});
    renderProps();render(playhead);save();});
   if($('#tpText'))$('#tpText').oninput=e=>{tx.text=e.target.value;renderTimeline();save();};
-  $('#tpSize').oninput=e=>{tx.size=+e.target.value;render(playhead);save();};
+  $('#tpSize').oninput=e=>{
+   const local=playhead-tx.start,v=+e.target.value;
+   if(H.kfHas(tx,'scale')&&local>=-.001&&local<=tx.dur+.001)
+    H.kfUpsert(tx,'scale',H.clamp(local,0,tx.dur),H.clamp(v/tx.size,.1,2.5));
+   else tx.size=v;
+   render(playhead);save();};
   if($('#tpColor'))$('#tpColor').oninput=e=>{tx.color=e.target.value;tx.colorCustom=true;render(playhead);save();};
-  $('#tpX').oninput=e=>{tx.x=+e.target.value;render(playhead);save();};
-  $('#tpY').oninput=e=>{tx.y=+e.target.value;render(playhead);save();};
+  $('#tpX').oninput=e=>{kfSetProp(tx,'x',+e.target.value);render(playhead);save();};
+  $('#tpY').oninput=e=>{kfSetProp(tx,'y',+e.target.value);render(playhead);save();};
   if($('#tpBg'))$('#tpBg').onchange=e=>{tx.bg=e.target.checked;render(playhead);save();};
   $('#tpDur').oninput=e=>{tx.dur=+e.target.value;renderTimeline();save();};
-  $$('#textProps [data-anim]').forEach(b=>b.onclick=()=>{tx.anim=b.dataset.anim;renderProps();render(playhead);save();});}
+  $$('#textProps [data-anim]').forEach(b=>b.onclick=()=>{tx.anim=b.dataset.anim;renderProps();render(playhead);save();});
+  bindKfPanel($('#textProps'),tx,'text');}
  renderStickerColors();
  renderOverlayProps();
  /* audio props */
@@ -931,14 +1160,16 @@ async function applySilence(){
   if(sil.ripple){
    project.texts=project.texts.map(tx=>{
     const r=H.remapRange(res.segments,tx.start,tx.dur);
-    return r?Object.assign({},tx,{start:r.start,dur:Math.max(.2,r.dur)}):null;}).filter(Boolean);
+    return r?Object.assign({},tx,{start:r.start,dur:Math.max(.2,r.dur),
+     kf:tx.kf?H.kfRemap(tx.kf,r.trimHead,Math.max(.2,r.dur),H.kfBase(tx)):null}):null;}).filter(Boolean);
    project.audios=project.audios.map(au=>{
     const r=H.remapRange(res.segments,au.start,au.dur);
     return r?Object.assign({},au,{start:r.start,dur:r.dur,offset:(au.offset||0)+r.trimHead}):null;}).filter(Boolean);
    project.overlays=overlays().map(ov=>{
     const r=H.remapRange(res.segments,ov.start,ov.dur);
     return r?Object.assign({},ov,{start:r.start,dur:Math.max(.2,r.dur),
-     trimStart:(ov.trimStart||0)+r.trimHead*(ov.speed||1)}):null;}).filter(Boolean);
+     trimStart:(ov.trimStart||0)+r.trimHead*(ov.speed||1),
+     kf:ov.kf?H.kfRemap(ov.kf,r.trimHead,Math.max(.2,r.dur),H.kfBase(ov)):null}):null;}).filter(Boolean);
   }
   playhead=H.clamp(H.mapTimelineTime(res.segments,playhead),0,total());
   sel={kind:'clip',id:project.clips[0]&&project.clips[0].id};
@@ -1610,7 +1841,8 @@ async function applyTranscriptCut(){
  if(txUI.ripple){
   project.texts=project.texts.map(tx=>{
    const r=H.remapRange(res.segments,tx.start,tx.dur);
-   return r?Object.assign({},tx,{start:r.start,dur:Math.max(.2,r.dur)}):null;
+   return r?Object.assign({},tx,{start:r.start,dur:Math.max(.2,r.dur),
+    kf:tx.kf?H.kfRemap(tx.kf,r.trimHead,Math.max(.2,r.dur),H.kfBase(tx)):null}):null;
   }).filter(Boolean);
   project.audios=project.audios.map(au=>{
    const r=H.remapRange(res.segments,au.start,au.dur);
@@ -1620,7 +1852,8 @@ async function applyTranscriptCut(){
   project.overlays=overlays().map(ov=>{
    const r=H.remapRange(res.segments,ov.start,ov.dur);
    return r?Object.assign({},ov,{start:r.start,dur:Math.max(.2,r.dur),
-    trimStart:(ov.trimStart||0)+r.trimHead*(ov.speed||1)}):null;
+    trimStart:(ov.trimStart||0)+r.trimHead*(ov.speed||1),
+    kf:ov.kf?H.kfRemap(ov.kf,r.trimHead,Math.max(.2,r.dur),H.kfBase(ov)):null}):null;
   }).filter(Boolean);
   if(oldBeats&&oldBeatAudio){
    const na=project.audios.find(a=>a.id===oldBeats.audioId);
@@ -2170,6 +2403,7 @@ document.addEventListener('keydown',e=>{
   captions:{applyTranscript,importText:importSubtitleText,state:()=>capUI,
    srt:()=>H.cuesToSrt(captions().cues),vtt:()=>H.cuesToVtt(captions().cues)},
   overlays:{list:overlays,renderProps:renderOverlayProps},
+  keyframes:{ui:kfUI,panel:kfPanelHtml},
   transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
    render:renderTranscriptPanel,words:transcriptWords}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);

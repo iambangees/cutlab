@@ -285,3 +285,37 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .ovSwatches input[type=color]{width:44px;height:36px;flex:none}
 #overlayProps .chiprow button{text-transform:none}
 @media(max-width:480px){.ovLayouts{grid-template-columns:repeat(3,1fr)}}
+/* keyframes (Day 8) */
+.kfDiamond{position:absolute;top:3px;width:7px;height:7px;margin-left:-3.5px;background:#ffd23f;border:1px solid rgba(0,0,0,.55);transform:rotate(45deg);pointer-events:none;z-index:2;box-shadow:0 0 5px rgba(255,210,63,.65)}
+.kfPanel{display:flex;flex-direction:column;gap:10px;background:linear-gradient(165deg,#1c1836,#14141f 58%);border:1px solid var(--line);border-radius:16px;padding:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.kfPanel .propHead{margin-top:0}
+.kfCount{margin-left:auto;font-size:10px;font-weight:800;letter-spacing:.06em;color:#ffd23f;background:rgba(255,210,63,.13);border:1px solid rgba(255,210,63,.4);padding:2px 8px;border-radius:20px;text-transform:none}
+.kfPresets{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.kfPresets button{flex-direction:column;gap:4px;padding:8px 2px 7px;min-height:58px;background:#171726;font-size:10px;font-weight:700;color:var(--muted);line-height:1.15;text-align:center}
+.kfPresets button svg{width:22px;height:22px;color:#ffb84d}
+.kfPresets button:hover{color:#fff;border-color:#ffb84d}
+.kfGroups button{text-transform:none}
+.kfStrip{position:relative;height:34px;background:#0d0d16;border:1px solid var(--lineSoft);border-radius:10px;cursor:pointer;overflow:hidden}
+.kfStrip:before{content:'';position:absolute;left:8px;right:8px;top:50%;height:2px;margin-top:-1px;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:2px;opacity:.55}
+.kfStripPlay{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 7px rgba(255,255,255,.8);pointer-events:none;z-index:2}
+.kfMark{position:absolute;top:50%;width:15px;height:15px;min-height:15px;padding:0;margin:-7.5px 0 0 -7.5px;background:#ffd23f;border:1.5px solid #0d0d16;border-radius:3px;transform:rotate(45deg);z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.kfMark:hover{background:#ffe08a;border-color:#0d0d16}
+.kfMark:active{transform:rotate(45deg) scale(.92)}
+.kfMark.on{background:var(--accent2);box-shadow:0 0 0 3px rgba(255,77,141,.45),0 2px 8px rgba(0,0,0,.5)}
+.kfGraphWrap{display:flex;align-items:center;gap:8px;background:#0d0d16;border:1px solid var(--lineSoft);border-radius:10px;padding:7px 9px}
+.kfGraphWrap .ic{color:#ffb84d;flex:none}
+.kfGraph{flex:1;min-width:0;height:52px;display:block}
+.kfRange{font-size:10.5px;color:var(--muted);font-weight:700;white-space:nowrap}
+.kfRange i{font-style:normal}
+.kfActions{align-items:stretch}
+.kfActions .kfAdd{flex:1;background:linear-gradient(135deg,#f59e0b,#ff4d8d);border:0;font-weight:800;box-shadow:0 6px 20px rgba(245,158,11,.32);min-width:0}
+.kfActions .kfAdd:disabled{background:var(--card);box-shadow:none}
+.kfSel{display:flex;flex-direction:column;gap:10px;background:#171726;border:1px solid var(--lineSoft);border-radius:12px;padding:11px}
+.kfSel label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:5px;font-weight:600}
+.kfDanger{color:#ff8db8;border-color:rgba(255,77,141,.4);background:rgba(255,77,141,.07);font-weight:700}
+.kfDanger:hover{border-color:var(--accent2);background:rgba(255,77,141,.14)}
+@media(max-width:480px){.kfPresets{grid-template-columns:repeat(3,1fr)}.kfRange{white-space:normal;text-align:right}}
+@media (prefers-reduced-motion:reduce){.kfMark{transition:none}}
+/* desktop: panel scrolls internally, stage stays on screen (Day 8 fix:
+   long keyframe panel used to stretch the page and push preview away) */
+@media(min-width:821px){body{height:100dvh}main{min-height:0}#stageWrap{min-height:0}#stage{max-height:100%}#preview{max-height:max(180px,min(52vh,calc(100dvh - 625px)))}}
