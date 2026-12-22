@@ -703,7 +703,7 @@ function kfPanelHtml(item,kind){
   html+='</div>';
  }
  if(count)html+='<button data-kfclear class="kfDanger">'+I('eraser',15)+
-  'Clear all keyframes ('+count+')</button>';
+  'Clear all keyframes ('+times.length+' diamond'+(times.length===1?'':'s')+')</button>';
  html+='</div>';
  return html;
 }
