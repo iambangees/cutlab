@@ -175,6 +175,21 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   with overlay present still green).
 - **Day 8 — Keyframes.** Position/scale/rotation/opacity keyframes for overlays+text with
   easing curves + graph-lite; animation presets (pop-in, slide, zoom) as keyframe bundles.
+  ✅ **Done 2026-12-22.** Keyframes panel in overlay + text/sticker props: 12 animation
+  presets with motion diagrams (pop/zoom/slow-zoom/slide L+R/rise/drop/spin/fade/pulse/
+  float/pan) that write real diamonds, Position/Scale/Rotation/Opacity groups, diamond
+  strip (tap to seek) + sampled curve graph with playhead line, add-diamond at playhead,
+  per-diamond value sliders + 6 easing curves (linear/smooth/in/out/back/bounce) shaping
+  the segment to the next diamond, prev/next jumps, delete/clear (undoable). Auto-key:
+  dragging/resizing the overlay on the preview and position/size/rotation/opacity sliders
+  write diamonds at the playhead when that property is keyframed; sliders show the
+  playhead value. Diamonds render on timeline clips; split slices them with sampled
+  boundary values, duplicate deep-copies, silence/transcript ripple remaps them, head-trim
+  keeps them aligned to content; both export engines + cover include them. Sample
+  reaction cam floats. Verified: 223/223 unit + 138/138 browser (preset diamonds, add/
+  ease/delete diamond, auto-key drag with base untouched, text slide preset, opacity
+  keyframe pixel-proven in compositor, no-emoji panel scan, 360px no overflow, real
+  export with keyframes still green).
 - **Day 9 — Background removal + chroma.** MediaPipe selfie cutout (blur/replace/transparent),
   chroma key with colour picker + spill control for green-screen clips.
 - **Day 10 — Templates.** 6 starter projects (Talking Head, Product Ad, Lyrics, Photo Story,

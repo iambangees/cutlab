@@ -434,4 +434,88 @@ ok('pointInOverlay circle corner misses',H.pointInOverlay(
  H.pointInOverlay({x:.5,y:.5,size:.4,shape:'circle'},.69,.69,1)===false);
 ok('pip + blend + flip icons exist',['pip','blend','flip'].every(n=>H.ICONS[n]));
 
+
+/* Day 8: keyframes */
+ok('easings >=6 with notes',H.EASINGS.length>=6&&H.EASINGS.every(e=>e.name&&e.note));
+ok('ease endpoints pinned',H.EASINGS.every(e=>
+ Math.abs(H.easeValue(e.id,0))<1e-9&&Math.abs(H.easeValue(e.id,1)-1)<1e-9));
+ok('ease linear is identity',H.easeValue('linear',.37)===.37);
+ok('ease smooth midpoint + symmetry',Math.abs(H.easeValue('smooth',.5)-.5)<1e-9&&
+ Math.abs(H.easeValue('smooth',.25)+H.easeValue('smooth',.75)-1)<1e-9);
+ok('ease in slower than linear early, out faster',
+ H.easeValue('in',.5)<.5&&H.easeValue('out',.5)>.5);
+ok('ease back overshoots past 1',H.easeValue('back',.7)>1.02);
+ok('ease bounce lands + rebounds',H.easeValue('bounce',.5)>.7&&
+ H.easeValue('bounce',.82)<H.easeValue('bounce',.75)+.2);
+ok('unknown easing falls back to smooth',
+ H.easeValue('nope',.3)===H.easeValue('smooth',.3));
+const kfItem={id:'k',start:1,dur:4,x:.5,y:.6,size:.42,rotation:10,opacity:.9};
+ok('kfSample base when no keyframes',(()=>{const v=H.kfSample(kfItem,2);
+ return v.x===.5&&v.y===.6&&v.scale===1&&v.rot===10&&v.opacity===.9;})());
+H.kfUpsert(kfItem,'x',0,0,'linear');
+H.kfUpsert(kfItem,'x',2,1,'smooth');
+H.kfUpsert(kfItem,'x',4,.5);
+ok('kfUpsert sorts + counts',kfItem.kf.x.length===3&&H.kfTotal(kfItem)===3&&
+ JSON.stringify(H.kfTimes(kfItem))==='[0,2,4]');
+ok('kf linear segment midpoint',Math.abs(H.kfSample(kfItem,1).x-.5)<1e-9);
+ok('kf smooth segment midpoint',Math.abs(H.kfSample(kfItem,3).x-.75)<1e-9);
+ok('kf holds before first + after last',H.kfValueAt([{t:1,v:.3},{t:2,v:.8}],0,9)===.3&&
+ H.kfValueAt([{t:1,v:.3},{t:2,v:.8}],5,9)===.8&&
+ H.kfValueAt([],1,9)===9);
+H.kfUpsert(kfItem,'x',2.01,.9); /* within 30ms: replaces */
+ok('kfUpsert replaces near-duplicate',kfItem.kf.x.length===3&&
+ Math.abs(H.kfAt(kfItem,'x',2).v-.9)<1e-9);
+ok('kfRemoveAt removes + cleans empty',(()=>{const it={dur:2,kf:{y:[{t:0,v:1,e:'smooth'}]}};
+ return H.kfRemoveAt(it,'y',0)===1&&it.kf===null;})());
+ok('kfApplyOverlay scales size + pinned height',(()=>{const ov={x:.75,y:.5,size:.5,
+ hFrac:1,rotation:0,opacity:1,dur:2,kf:{scale:[{t:0,v:1,e:'linear'},{t:2,v:2}]}};
+ const e=H.kfApplyOverlay(ov,2);return e.size===1&&e.hFrac===2&&e.kfScale===2;})());
+ok('kfGraph samples curve endpoints',(()=>{const g=H.kfGraph(
+ {dur:2,x:0,kf:{x:[{t:0,v:0,e:'linear'},{t:2,v:1}]}},'x',41);
+ return g.length===41&&g[0].v===0&&g[40].v===1&&Math.abs(g[20].v-.5)<1e-9;})());
+ok('kf presets >=12 with diagrams + notes',H.KF_PRESETS.length>=12&&
+ H.KF_PRESETS.every(pr=>pr.path&&pr.note&&pr.name));
+ok('kf preset ids unique',new Set(H.KF_PRESETS.map(pr=>pr.id)).size===H.KF_PRESETS.length);
+ok('every preset builds keyframes inside duration',H.KF_PRESETS.every(pr=>{
+ const kf=H.kfPresetKf(pr.id,3,{x:.5,y:.5});
+ return kf&&Object.values(kf).every(list=>list.length>=2&&
+  list.every(k=>k.t>=0&&k.t<=3&&isFinite(k.v)));}));
+ok('pop-in starts small + transparent, lands full',(()=>{const it={dur:2.5,x:.5,y:.5};
+ H.kfApplyPreset(it,'pop-in');const a=H.kfSample(it,0),b=H.kfSample(it,1.5);
+ return a.scale<.4&&a.opacity===0&&Math.abs(b.scale-1)<.01&&b.opacity===1;})());
+ok('slide-left starts off to the left of base',(()=>{const it={dur:2,x:.6,y:.5};
+ H.kfApplyPreset(it,'slide-left');
+ return H.kfSample(it,0).x<.15&&Math.abs(H.kfSample(it,1.5).x-.6)<.01;})());
+ok('fade-in-out ends transparent',(()=>{const it={dur:3,x:.5,y:.5};
+ H.kfApplyPreset(it,'fade-in-out');
+ return H.kfSample(it,0).opacity===0&&H.kfSample(it,1.5).opacity===1&&
+ H.kfSample(it,3).opacity===0;})());
+ok('pulse + float loop with many diamonds',(()=>{const a={dur:3.6,x:.5,y:.5};
+ H.kfApplyPreset(a,'pulse');const b={dur:3.2,x:.5,y:.5};
+ H.kfApplyPreset(b,'float');
+ return a.kf.scale.length>=6&&b.kf.y.length>=4&&
+ H.kfSample(a,.45).scale>1.1&&H.kfSample(b,.8).y<.5;})());
+ok('spin-in rotates to rest',(()=>{const it={dur:2,x:.5,y:.5};
+ H.kfApplyPreset(it,'spin-in');
+ return H.kfSample(it,0).rot===-160&&Math.abs(H.kfSample(it,1.5).rot)<.01;})());
+ok('preset on short item stays in bounds',H.KF_PRESETS.every(pr=>{
+ const kf=H.kfPresetKf(pr.id,.5,{x:.5,y:.5});
+ return Object.values(kf).every(list=>list.every(k=>k.t<=.5));}));
+/* split + ripple continuity */
+const splitItem={dur:4,x:0,y:.5,kf:{x:[{t:0,v:0,e:'linear'},{t:4,v:1,e:'linear'}]}};
+const splitParts=H.kfSplit(splitItem,1.5);
+ok('kfSplit boundary values continuous',
+ Math.abs(H.kfValueAt(splitParts[0].x,1.5,9)-.375)<1e-9&&
+ Math.abs(H.kfValueAt(splitParts[1].x,0,9)-.375)<1e-9&&
+ Math.abs(H.kfValueAt(splitParts[1].x,2.5,9)-1)<1e-9);
+const remappedKf=H.kfRemap(splitItem.kf,1,2,H.kfBase(splitItem));
+ok('kfRemap trims head + tail with sampled boundaries',
+ Math.abs(H.kfValueAt(remappedKf.x,0,9)-.25)<1e-9&&
+ Math.abs(H.kfValueAt(remappedKf.x,2,9)-.75)<1e-9);
+ok('kfSlice null-safe',H.kfSlice(null,0,1,{})===null&&H.kfRemap(null,0,1,{})===null);
+ok('keyframe + curve + expand icons exist',
+ ['keyframe','curve','expand'].every(n=>H.ICONS[n]));
+ok('kf groups cover pos/scale/rot/opacity',
+ H.KF_GROUPS.length===4&&H.kfGroup('pos').props.join()=== 'x,y');
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

@@ -5,6 +5,21 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Day 8 sprint — keyframes (2026-12-22)
+
+Select an overlay, text or sticker and open **Keyframes**: 12 one-tap animation
+presets (Pop in, Zoom in, Slow zoom, Slide from left/right, Rise up, Drop in,
+Spin in, Fade in + out, Pulse, Float, Pan across) write real keyframe diamonds
+you can then tweak. Or build your own CapCut-style: move the playhead, add a
+diamond for Position / Scale / Rotation / Opacity, move the playhead again and
+change the value — dragging the overlay on the preview (and the position/size
+sliders) auto-keys at the playhead. A diamond strip + curve graph show the
+motion, each diamond has a value slider and a curve to the next diamond
+(Linear / Smooth / Ease in / Ease out / Back / Bounce), with prev/next diamond
+jumps. Diamonds show on the timeline clips, survive split / duplicate /
+silence + transcript ripple cuts, and burn into both export engines. The
+sample reaction cam now floats on keyframes.
+
 ## Day 7 sprint — overlay track / PiP (2026-12-21)
 
 Media tab → **Add overlay video / photo**: a second layer floats over the main clip

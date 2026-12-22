@@ -129,7 +129,10 @@ var ICONS={
  pip:'<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><rect x="12.5" y="11.5" width="6.5" height="5.5" rx="1.4" fill="currentColor" stroke="none"/>',
  blend:'<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/>',
  flip:'<path d="M12 3.5v17" stroke-dasharray="2.4 2.6"/><path d="M9.5 7 5 12l4.5 5Z"/><path d="m14.5 7 4.5 5-4.5 5Z" fill="currentColor" stroke="none"/>',
- eraser:'<path d="m7.2 20.5-3.7-3.7a2 2 0 0 1 0-2.8l8.6-8.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8l-5.4 5.4"/><path d="M7.5 20.5H21"/><path d="m8.5 11.5 5.5 5.5"/>'
+ eraser:'<path d="m7.2 20.5-3.7-3.7a2 2 0 0 1 0-2.8l8.6-8.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8l-5.4 5.4"/><path d="M7.5 20.5H21"/><path d="m8.5 11.5 5.5 5.5"/>',
+ keyframe:'<path d="M12 3.2 20.8 12 12 20.8 3.2 12Z"/><circle cx="12" cy="12" r="2.1"'+F+'/>',
+ curve:'<path d="M4.5 4v15.5h15.5" stroke-dasharray="2.4 2.6"/><path d="M5 18.5C9 18.5 10 6 19 5.5"/><circle cx="5" cy="18.5" r="1.9"/><circle cx="19" cy="5.5" r="1.9"/>',
+ expand:'<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><path d="m4 4 6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -1014,6 +1017,224 @@ function pointInOverlay(ov,fx,fy,canvasRatio){
  if(ov.shape==='circle')return (lx*lx+ly*ly)<=(r.w/2)*(r.w/2);
  return Math.abs(lx)<=r.w/2&&Math.abs(ly)<=r.h/2;}
 
+/* ================= KEYFRAMES (Day 8) =================
+   Position/scale/rotation/opacity keyframes for overlays + text,
+   CapCut-style: a diamond at a moment stores a value, the editor
+   tweens between diamonds with an easing curve. Times are LOCAL
+   seconds from the item's start, so moving the item on the timeline
+   carries its animation with it. item.kf = {x:[{t,v,e}], y:[...],
+   scale:[...], rot:[...], opacity:[...]} where e is the easing of
+   the segment STARTING at that keyframe. Before the first / after
+   the last keyframe the value holds. Pure maths, unit-tested. */
+var KF_PROPS=[
+ {id:'x',name:'Position X',min:-0.1,max:1.1,step:0.01,fmt:'pct'},
+ {id:'y',name:'Position Y',min:-0.1,max:1.1,step:0.01,fmt:'pct'},
+ {id:'scale',name:'Scale',min:0.1,max:2.5,step:0.01,fmt:'x'},
+ {id:'rot',name:'Rotation',min:-180,max:180,step:1,fmt:'deg'},
+ {id:'opacity',name:'Opacity',min:0,max:1,step:0.01,fmt:'pct'}];
+var KF_GROUPS=[
+ {id:'pos',name:'Position',icon:'move',props:['x','y']},
+ {id:'scale',name:'Scale',icon:'expand',props:['scale']},
+ {id:'rot',name:'Rotation',icon:'rotate',props:['rot']},
+ {id:'opacity',name:'Opacity',icon:'eye',props:['opacity']}];
+function kfProp(id){for(var i=0;i<KF_PROPS.length;i++)if(KF_PROPS[i].id===id)return KF_PROPS[i];return null;}
+function kfGroup(id){for(var i=0;i<KF_GROUPS.length;i++)if(KF_GROUPS[i].id===id)return KF_GROUPS[i];return KF_GROUPS[0];}
+var EASINGS=[
+ {id:'linear',name:'Linear',note:'Steady speed the whole way'},
+ {id:'smooth',name:'Smooth',note:'Slow start, slow landing — the safe default'},
+ {id:'in',name:'Ease in',note:'Starts slow, speeds up'},
+ {id:'out',name:'Ease out',note:'Fast start, gentle landing'},
+ {id:'back',name:'Back',note:'Overshoots a little, then settles'},
+ {id:'bounce',name:'Bounce',note:'Lands with a bounce'}];
+function easing(id){for(var i=0;i<EASINGS.length;i++)if(EASINGS[i].id===id)return EASINGS[i];return EASINGS[1];}
+function easeValue(id,p){
+ p=clamp(p,0,1);
+ if(id==='linear')return p;
+ if(id==='in')return p*p*p;
+ if(id==='out')return 1-Math.pow(1-p,3);
+ if(id==='back'){var c1=1.70158,c3=c1+1;return 1+c3*Math.pow(p-1,3)+c1*Math.pow(p-1,2);}
+ if(id==='bounce'){
+  if(p<1/2.75)return 7.5625*p*p;
+  if(p<2/2.75){p-=1.5/2.75;return 7.5625*p*p+.75;}
+  if(p<2.5/2.75){p-=2.25/2.75;return 7.5625*p*p+.9375;}
+  p-=2.625/2.75;return 7.5625*p*p+.984375;}
+ /* smooth (ease-in-out cubic) is the default for unknown ids too */
+ return p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;}
+function kfRound(v,n){var m=Math.pow(10,n);return Math.round(v*m)/m;}
+function kfList(item,prop){
+ return (item&&item.kf&&Array.isArray(item.kf[prop]))?item.kf[prop]:[];}
+function kfHas(item,prop){
+ if(prop)return kfList(item,prop).length>0;
+ return KF_PROPS.some(function(p){return kfList(item,p.id).length>0;});}
+/* Base (un-keyframed) values for either kind of item. */
+function kfBase(item){
+ item=item||{};
+ return{x:item.x==null?.5:item.x,y:item.y==null?.5:item.y,scale:1,
+  rot:item.rotation||0,opacity:item.opacity==null?1:item.opacity};}
+function kfSorted(list){
+ return (list||[]).slice().sort(function(a,b){return a.t-b.t;});}
+function kfValueAt(list,t,fallback){
+ var l=kfSorted(list);
+ if(!l.length)return fallback;
+ if(t<=l[0].t)return l[0].v;
+ if(t>=l[l.length-1].t)return l[l.length-1].v;
+ for(var i=0;i<l.length-1;i++){
+  var a=l[i],b=l[i+1];
+  if(t>=a.t&&t<=b.t){
+   if(b.t-a.t<1e-6)return b.v;
+   return a.v+(b.v-a.v)*easeValue(a.e,(t-a.t)/(b.t-a.t));}}
+ return l[l.length-1].v;}
+/* Effective transform of an item at a local time. */
+function kfSample(item,local){
+ var base=kfBase(item),out={};
+ KF_PROPS.forEach(function(p){
+  out[p.id]=kfValueAt(kfList(item,p.id),local,base[p.id]);});
+ return out;}
+/* Overlay copy with the keyframed transform applied (size and any
+   pinned height scale together, so split/banner layouts grow too). */
+function kfApplyOverlay(ov,local){
+ var s=kfSample(ov,local),n=Object.assign({},ov);
+ n.x=s.x;n.y=s.y;n.rotation=s.rot;n.opacity=s.opacity;
+ n.size=(ov.size==null?.42:ov.size)*s.scale;
+ if(ov.hFrac)n.hFrac=ov.hFrac*s.scale;
+ n.kfScale=s.scale;
+ return n;}
+/* Insert or replace (within 30ms) a keyframe. Mutates item.kf. */
+function kfUpsert(item,prop,t,v,e){
+ if(!item.kf)item.kf={};
+ var list=kfList(item,prop).slice();
+ t=kfRound(Math.max(0,t),3);v=kfRound(v,4);
+ var hit=null;
+ list.forEach(function(k){if(Math.abs(k.t-t)<=0.03)hit=k;});
+ if(hit){hit.t=t;hit.v=v;if(e)hit.e=e;}
+ else list.push({t:t,v:v,e:e||'smooth'});
+ item.kf[prop]=kfSorted(list);
+ return item.kf[prop];}
+function kfRemoveAt(item,prop,t){
+ if(!item.kf||!item.kf[prop])return 0;
+ var before=item.kf[prop].length;
+ item.kf[prop]=item.kf[prop].filter(function(k){return Math.abs(k.t-t)>0.03;});
+ if(!item.kf[prop].length)delete item.kf[prop];
+ if(!Object.keys(item.kf).length)item.kf=null;
+ return before-(item.kf&&item.kf[prop]?item.kf[prop].length:0);}
+function kfAt(item,prop,t){
+ var l=kfList(item,prop);
+ for(var i=0;i<l.length;i++)if(Math.abs(l[i].t-t)<=0.03)return l[i];
+ return null;}
+/* Union of keyframe times across properties (the diamond row). */
+function kfTimes(item){
+ var seen={},out=[];
+ KF_PROPS.forEach(function(p){
+  kfList(item,p.id).forEach(function(k){
+   var key=kfRound(k.t,3);
+   if(!seen[key]){seen[key]=true;out.push(key);}});});
+ return out.sort(function(a,b){return a-b;});}
+function kfTotal(item){
+ return KF_PROPS.reduce(function(a,p){return a+kfList(item,p.id).length;},0);}
+/* Sampled curve for the graph-lite view: [{t,v}] across the item. */
+function kfGraph(item,prop,n){
+ var dur=Math.max(.1,item.dur||1),base=kfBase(item)[prop],out=[];
+ n=n||41;
+ for(var i=0;i<n;i++){
+  var t=dur*i/(n-1);
+  out.push({t:t,v:kfValueAt(kfList(item,prop),t,base)});}
+ return out;}
+/* Slice keyframes to a local window [from,to], shifted so the window
+   starts at 0, with boundary keyframes sampled at both ends so the
+   motion continues seamlessly across a split or a ripple cut. */
+function kfSlice(kf,from,to,base){
+ if(!kf)return null;
+ var out={},any=false;
+ KF_PROPS.forEach(function(p){
+  var list=kf[p.id];
+  if(!list||!list.length)return;
+  var segKf=null;
+  kfSorted(list).forEach(function(k){if(k.t<=from)segKf=k;});
+  var pts=[{t:0,v:kfRound(kfValueAt(list,from,base[p.id]),4),
+   e:segKf?(segKf.e||'smooth'):'smooth'}];
+  kfSorted(list).forEach(function(k){
+   if(k.t>from+0.03&&k.t<to-0.03)
+    pts.push({t:kfRound(k.t-from,3),v:k.v,e:k.e||'smooth'});});
+  var endKf=null;
+  kfSorted(list).forEach(function(k){if(k.t<to)endKf=k;});
+  pts.push({t:kfRound(Math.max(0,to-from),3),
+   v:kfRound(kfValueAt(list,to,base[p.id]),4),
+   e:endKf?(endKf.e||'smooth'):'smooth'});
+  out[p.id]=pts;any=true;});
+ return any?out:null;}
+function kfSplit(item,cut){
+ var base=kfBase(item),dur=item.dur||cut;
+ return[kfSlice(item.kf,0,cut,base),kfSlice(item.kf,cut,dur,base)];}
+/* Ripple: head trimmed by trimHead, new duration newDur. */
+function kfRemap(kf,trimHead,newDur,base){
+ return kfSlice(kf,trimHead,trimHead+newDur,base);}
+/* Animation presets as keyframe bundles — one tap, then tweak the
+   diamonds. path = 24-grid mini diagram for the preset button. */
+var KF_PRESETS=[
+ {id:'pop-in',name:'Pop in',note:'Grows in with a springy overshoot',
+  path:'M4 19c4 0 5-13 9-13 3 0 3 4 7 4'},
+ {id:'zoom-in',name:'Zoom in',note:'Settles from small to full size',
+  path:'M4 19C9 19 12 6 20 5'},
+ {id:'slow-zoom',name:'Slow zoom',note:'Ken Burns push for the whole clip',
+  path:'M4 17 20 7'},
+ {id:'slide-left',name:'Slide from left',note:'Enters from the left edge',
+  path:'M3 12h14M13 6l6 6-6 6'},
+ {id:'slide-right',name:'Slide from right',note:'Enters from the right edge',
+  path:'M21 12H7M11 6l-6 6 6 6'},
+ {id:'rise-up',name:'Rise up',note:'Floats up into place',
+  path:'M12 21V7M6 13l6-6 6 6'},
+ {id:'drop-in',name:'Drop in',note:'Falls in and bounces',
+  path:'M12 3v11M6 9l6 6 6-6M5 21h14'},
+ {id:'spin-in',name:'Spin in',note:'Twirls in while growing',
+  path:'M19 12a7 7 0 1 1-2-4.9M19.5 3.5v4h-4'},
+ {id:'fade-in-out',name:'Fade in + out',note:'Gentle appear and disappear',
+  path:'M3 18c4-9 7-12 9-12s5 3 9 12'},
+ {id:'pulse',name:'Pulse',note:'Heartbeat scale loop',
+  path:'M3 12h5l2.5-6 4 12 2.5-6h4'},
+ {id:'float',name:'Float',note:'Slow bob, like a sticker on water',
+  path:'M3 12c3-5 6-5 9 0s6 5 9 0'},
+ {id:'pan',name:'Pan across',note:'Drifts sideways the whole clip',
+  path:'M3 17c6-6 12-6 18-9M16 5l5 3-3 5'}];
+function kfPreset(id){for(var i=0;i<KF_PRESETS.length;i++)if(KF_PRESETS[i].id===id)return KF_PRESETS[i];return null;}
+function kfPresetKf(id,dur,base){
+ dur=Math.max(.3,dur||2);
+ var bx=base&&base.x!=null?base.x:.5,by=base&&base.y!=null?base.y:.5;
+ var e=clamp(dur*.35,.3,.8);if(dur<1)e=dur*.5;
+ function K(t,v,ease){return{t:kfRound(clamp(t,0,dur),3),v:kfRound(v,4),e:ease||'smooth'};}
+ if(id==='pop-in')return{scale:[K(0,.3,'back'),K(e,1)],
+  opacity:[K(0,0,'out'),K(Math.min(.25,e),1)]};
+ if(id==='zoom-in')return{scale:[K(0,.55,'out'),K(e,1)],
+  opacity:[K(0,0,'out'),K(Math.min(.3,e),1)]};
+ if(id==='slow-zoom')return{scale:[K(0,1,'linear'),K(dur,1.35,'linear')]};
+ if(id==='slide-left')return{x:[K(0,bx-.5,'out'),K(e,bx)],
+  opacity:[K(0,0,'out'),K(Math.min(.3,e),1)]};
+ if(id==='slide-right')return{x:[K(0,bx+.5,'out'),K(e,bx)],
+  opacity:[K(0,0,'out'),K(Math.min(.3,e),1)]};
+ if(id==='rise-up')return{y:[K(0,by+.35,'out'),K(e,by)],
+  opacity:[K(0,0,'out'),K(Math.min(.3,e),1)]};
+ if(id==='drop-in')return{y:[K(0,by-.4,'bounce'),K(Math.max(e,.55),by)],
+  opacity:[K(0,0,'out'),K(.18,1)]};
+ if(id==='spin-in')return{rot:[K(0,-160,'out'),K(e,0)],
+  scale:[K(0,.4,'back'),K(e,1)],opacity:[K(0,0,'out'),K(Math.min(.3,e),1)]};
+ if(id==='fade-in-out'){
+  var fi=Math.min(e,dur/2),fo=Math.max(fi,dur-e);
+  return{opacity:[K(0,0,'smooth'),K(fi,1,'smooth'),K(fo,1,'smooth'),K(dur,0)]};}
+ if(id==='pulse'||id==='float'){
+  var step=id==='pulse'?.45:.8,pts=[],i=0;
+  for(var t=0;t<dur-.05;t+=step,i++){
+   pts.push(id==='pulse'
+    ?K(t,i%2?1.14:1,'smooth')
+    :K(t,i%2?by-.035:by,'smooth'));}
+  pts.push(id==='pulse'?K(dur,1):K(dur,by));
+  return id==='pulse'?{scale:pts}:{y:pts};}
+ if(id==='pan')return{x:[K(0,bx-.16,'linear'),K(dur,bx+.16,'linear')]};
+ return null;}
+function kfApplyPreset(item,id){
+ var kf=kfPresetKf(id,item.dur,kfBase(item));
+ if(kf)item.kf=kf;
+ return kf;}
+
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -1046,5 +1267,13 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  OVERLAY_ANIMS:OVERLAY_ANIMS,overlayAnim:overlayAnim,
  overlayRect:overlayRect,overlayAt:overlayAt,
  overlaySourceTime:overlaySourceTime,clampOverlay:clampOverlay,
- pointInOverlay:pointInOverlay};
+ pointInOverlay:pointInOverlay,
+ KF_PROPS:KF_PROPS,KF_GROUPS:KF_GROUPS,kfProp:kfProp,kfGroup:kfGroup,
+ EASINGS:EASINGS,easing:easing,easeValue:easeValue,
+ kfList:kfList,kfHas:kfHas,kfBase:kfBase,kfValueAt:kfValueAt,
+ kfSample:kfSample,kfApplyOverlay:kfApplyOverlay,kfUpsert:kfUpsert,
+ kfRemoveAt:kfRemoveAt,kfAt:kfAt,kfTimes:kfTimes,kfTotal:kfTotal,
+ kfGraph:kfGraph,kfSlice:kfSlice,kfSplit:kfSplit,kfRemap:kfRemap,
+ KF_PRESETS:KF_PRESETS,kfPreset:kfPreset,kfPresetKf:kfPresetKf,
+ kfApplyPreset:kfApplyPreset};
 });

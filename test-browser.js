@@ -338,23 +338,27 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const ovPx=await page.evaluate(()=>{
   const c=document.getElementById('preview'),x=c.getContext('2d');
   const o=window.__cutlab.project.overlays[0];
-  const px=()=>Array.from(x.getImageData(Math.floor(o.x*c.width),Math.floor(o.y*c.height),1,1).data);
+  const eff=window.__cutlab.helpers.kfSample(o,1.5-o.start);
+  const px=()=>Array.from(x.getImageData(Math.floor(eff.x*c.width),Math.floor(eff.y*c.height),1,1).data);
   window.__cutlab.render(1.5,true);const withOv=px();
   const keep=o.start;o.start=99;window.__cutlab.render(1.5,true);const without=px();
   o.start=keep;window.__cutlab.render(1.5,true);
   return{withOv,without};});
  log('overlay actually paints over main clip',
   ovPx.withOv.join()!==ovPx.without.join(),JSON.stringify(ovPx));
- const ovBeforeDrag=await page.evaluate(()=>window.__cutlab.project.overlays[0].x);
+ const ovBeforeDrag=await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
+  return window.__cutlab.helpers.kfSample(o,window.__cutlab.playhead-o.start).x;});
  await page.evaluate(()=>{
   const c=document.getElementById('preview'),r=c.getBoundingClientRect();
   const o=window.__cutlab.project.overlays[0];
-  const cx=r.left+o.x*r.width,cy=r.top+o.y*r.height;
+  const eff=window.__cutlab.helpers.kfSample(o,window.__cutlab.playhead-o.start);
+  const cx=r.left+eff.x*r.width,cy=r.top+eff.y*r.height;
   c.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:cx,clientY:cy,pointerId:1}));
   window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:cx-r.width*.25,clientY:cy,pointerId:1}));
   window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:cx-r.width*.25,clientY:cy,pointerId:1}));});
  await sleep(350);
- const ovAfterDrag=await page.evaluate(()=>window.__cutlab.project.overlays[0].x);
+ const ovAfterDrag=await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
+  return window.__cutlab.helpers.kfSample(o,window.__cutlab.playhead-o.start).x;});
  log('dragging preview moves overlay (snaps left corner)',
   ovAfterDrag<ovBeforeDrag-.2,ovBeforeDrag+' -> '+ovAfterDrag);
  await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
@@ -390,6 +394,116 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
   p.overlays=p.overlays.slice(0,1);
   Object.assign(p.overlays[0],{start:.2,dur:1.6,layout:'reaction-br',
    x:.76,y:.67,size:.42,shape:'rounded',blend:'normal'});});
+
+
+ // Day 8: keyframes (presets, diamonds, easing, auto-key, text)
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="media"]').click();
+  const n=document.querySelector('#trackOverlay .tclip');
+  n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:300,clientY:600}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:300,clientY:600}));});
+ await sleep(350);
+ log('keyframe panel with 12 animation presets',
+  await page.$$eval('#overlayProps .kfPresets button',n=>n.length)>=12);
+ log('keyframe property groups = 4 + graph curve drawn',
+  await page.$$eval('#overlayProps .kfGroups button',n=>n.length)===4&&
+  await page.$$eval('#overlayProps .kfGraph polyline',n=>n.length)>=1);
+ log('diamond strip markers from sample float',
+  await page.$$eval('#overlayProps .kfMark',n=>n.length)>=2);
+ log('timeline clip shows keyframe diamonds',
+  await page.$$eval('#trackOverlay .kfDiamond',n=>n.length)>=2);
+ log('desktop panel scrolls internally, preview stays on screen',
+  await page.evaluate(()=>{const tb=document.getElementById('tabBody');
+   const c=document.getElementById('preview').getBoundingClientRect();
+   return tb.scrollHeight>tb.clientHeight&&c.top>=0&&c.top<220;}));
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-kfpreset="pop-in"]').click());
+ await sleep(300);
+ const popState=await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
+  const H=window.__cutlab.helpers;
+  return{scaleKf:(o.kf.scale||[]).length,anim:o.anim,
+   s0:H.kfSample(o,0).scale,s1:H.kfSample(o,1.2).scale,
+   o0:H.kfSample(o,0).opacity};});
+ log('pop-in preset writes scale+opacity diamonds, replaces entrance',
+  popState.scaleKf>=2&&popState.anim==='none'&&popState.s0<.4&&
+  Math.abs(popState.s1-1)<.01&&popState.o0===0,JSON.stringify(popState));
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(0.9);
+  const tb=document.getElementById('tabBody');
+  const panel=document.querySelector('#overlayProps .kfPanel');
+  tb.scrollTop+=panel.getBoundingClientRect().top-tb.getBoundingClientRect().top-8;
+  window.scrollTo(0,0);});
+ await sleep(300);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-keyframes.png')});
+ // add a diamond by hand: opacity group at local 0.8s
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-kfgroup="opacity"]').click());
+ await sleep(200);
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(1.0);
+  document.querySelector('#overlayProps [data-kfadd]').click();});
+ await sleep(300);
+ log('add diamond at playhead (opacity)',
+  await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
+   return !!window.__cutlab.helpers.kfAt(o,'opacity',0.8);}));
+ log('easing curve chips = 6',
+  await page.$$eval('#overlayProps .kfSel [data-kfease]',n=>n.length)===6);
+ await page.evaluate(()=>document.querySelector('#overlayProps .kfSel [data-kfease="bounce"]').click());
+ await sleep(250);
+ log('bounce easing stored on the diamond',
+  await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
+   const k=window.__cutlab.helpers.kfAt(o,'opacity',0.8);
+   return k&&k.e==='bounce';}));
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-kfdel]').click());
+ await sleep(250);
+ log('delete diamond removes it',
+  await page.evaluate(()=>{const o=window.__cutlab.project.overlays[0];
+   return !window.__cutlab.helpers.kfAt(o,'opacity',0.8);}));
+ // auto-key: pan preset, then drag on preview writes a diamond, base stays
+ await page.evaluate(()=>{document.querySelector('#overlayProps [data-kfpreset="pan"]').click();});
+ await sleep(300);
+ const panDrag=await page.evaluate(()=>{
+  const c=document.getElementById('preview'),r=c.getBoundingClientRect();
+  const o=window.__cutlab.project.overlays[0],H=window.__cutlab.helpers;
+  const eff=H.kfSample(o,0);
+  const cx=r.left+eff.x*r.width,cy=r.top+eff.y*r.height;
+  c.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:cx,clientY:cy,pointerId:2}));
+  window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:cx-r.width*.2,clientY:cy,pointerId:2}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:cx-r.width*.2,clientY:cy,pointerId:2}));
+  return{baseX:o.x,effX:H.kfSample(o,0).x};});
+ await sleep(300);
+ log('drag auto-keys position diamond, base untouched',
+  Math.abs(panDrag.baseX-.76)<.01&&panDrag.effX<.5,JSON.stringify(panDrag));
+ // text keyframes
+ await page.click('#tabs button[data-tab="text"]');await sleep(200);
+ await page.evaluate(()=>{const n=document.querySelector('#trackText .tclip');
+  n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:300,clientY:600}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:300,clientY:600}));});
+ await sleep(350);
+ log('text keyframe panel with presets',
+  await page.$$eval('#textProps .kfPresets button',n=>n.length)>=12);
+ await page.evaluate(()=>document.querySelector('#textProps [data-kfpreset="slide-left"]').click());
+ await sleep(300);
+ const txKf=await page.evaluate(()=>{const t=window.__cutlab.project.texts[0];
+  const H=window.__cutlab.helpers;
+  return{hasX:!!(t.kf&&t.kf.x&&t.kf.x.length>=2),anim:t.anim,
+   x0:H.kfSample(t,0).x,baseX:t.x};});
+ log('slide-left preset keyframes text position',
+  txKf.hasX&&txKf.anim==='none'&&txKf.x0<txKf.baseX-.3,JSON.stringify(txKf));
+ // compositor proof: opacity keyframe hides the overlay at the same time
+ const kfPx=await page.evaluate(()=>{
+  const o=window.__cutlab.project.overlays[0];
+  const c=document.getElementById('preview'),x=c.getContext('2d');
+  const px=()=>Array.from(x.getImageData(Math.floor(.9*c.width),
+   Math.floor(.62*c.height),1,1).data);
+  o.kf={opacity:[{t:0,v:0,e:'linear'},{t:o.dur,v:0,e:'linear'}]};
+  window.__cutlab.render(o.start+.5,true);const hidden=px();
+  o.kf=null;window.__cutlab.render(o.start+.5,true);const shown=px();
+  window.__cutlab.helpers.kfApplyPreset(o,'pop-in');o.anim='none';
+  window.__cutlab.render(o.start+.5,true);
+  return{hidden,shown};});
+ log('opacity keyframe actually hides overlay in compositor',
+  kfPx.hidden.join()!==kfPx.shown.join(),JSON.stringify(kfPx));
+ const emojiInKf=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.querySelector('#overlayProps').textContent)||
+   EMOJI.test(document.querySelector('#textProps').textContent);});
+ log('no emoji in keyframe panels (DOM scan)',!emojiInKf);
 
  // Day 3: export presets + cover picker, then a real short export
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.clips[0].preset='none';p.clips[0].effect='none';p.clips[0].transition='none';p.clips[0].adj={};p.audios[0].dur=2;});
@@ -513,6 +627,17 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflowOv=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with overlay props',!overflowOv);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-overlay-mobile.png')});
+ await page.evaluate(()=>{const n=document.querySelector('#trackOverlay .tclip');
+  n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:150,clientY:600}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:150,clientY:600}));});
+ await sleep(350);
+ await page.evaluate(()=>document.querySelector('#overlayProps .kfPanel').scrollIntoView());
+ await sleep(400);
+ const overflowKf=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with keyframe panel',!overflowKf);
+ log('keyframe presets visible on mobile',
+  await page.$$eval('#overlayProps .kfPresets button',n=>n.length)>=12);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-keyframes-mobile.png')});
  await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('exportBtn').click();});await sleep(900);
  const overflow4=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with export modal',!overflow4);
