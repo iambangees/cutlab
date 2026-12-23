@@ -5,6 +5,19 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Day 9 sprint — background removal + chroma key (2026-12-23)
+
+Select a main clip or an overlay and open **Background removal**. **Person
+cutout** finds the person and drops the room (MediaPipe selfie segmentation,
+on-device; first use asks before downloading a few MB of runtime + a 244 KB
+model, then it is cached — video never leaves the phone). **Chroma key** drops
+one colour with no download: green/blue screen and white/black wall presets,
+pick the exact colour from the preview, tolerance + edge softness + spill
+cleanup sliders. Either cutout can float see-through over whatever is
+underneath, or sit on a blurred version of the same shot, a flat studio
+colour, or one of 6 designed gradient backdrops. Works in preview, cover
+picker and both export engines (fast export segments every frame exactly).
+
 ## Day 8 sprint — keyframes (2026-12-22)
 
 Select an overlay, text or sticker and open **Keyframes**: 12 one-tap animation

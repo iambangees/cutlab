@@ -132,7 +132,10 @@ var ICONS={
  eraser:'<path d="m7.2 20.5-3.7-3.7a2 2 0 0 1 0-2.8l8.6-8.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8l-5.4 5.4"/><path d="M7.5 20.5H21"/><path d="m8.5 11.5 5.5 5.5"/>',
  keyframe:'<path d="M12 3.2 20.8 12 12 20.8 3.2 12Z"/><circle cx="12" cy="12" r="2.1"'+F+'/>',
  curve:'<path d="M4.5 4v15.5h15.5" stroke-dasharray="2.4 2.6"/><path d="M5 18.5C9 18.5 10 6 19 5.5"/><circle cx="5" cy="18.5" r="1.9"/><circle cx="19" cy="5.5" r="1.9"/>',
- expand:'<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><path d="m4 4 6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/>'
+ expand:'<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><path d="m4 4 6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/>',
+ cutout:'<circle cx="12" cy="7.5" r="3.2"/><path d="M5.5 20.5c.8-3.8 3.4-5.7 6.5-5.7s5.7 1.9 6.5 5.7"/><path d="M3 3.5h4M3 3.5v4M21 3.5h-4M21 3.5v4" stroke-dasharray="2.2 2.4"/>',
+ person:'<circle cx="12" cy="7.5" r="3.4"/><path d="M5 20.5c.9-4 3.6-6 7-6s6.1 2 7 6"/>',
+ eyedropper:'<path d="m14.5 4.5 5 5L11 18H6v-5Z"/><path d="m13 6 5 5M5.5 18.5 3 21"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -1235,6 +1238,118 @@ function kfApplyPreset(item,id){
  return kf;}
 
 
+/* ================= Day 9: background removal + chroma key =================
+   Two ways to drop a background, both on-device:
+   - Person cutout: MediaPipe selfie segmentation (loaded by app.js only
+     after explicit consent); the mask maths below is pure + tested.
+   - Chroma key: colour-distance keying with soft edges + spill cleanup,
+     no download at all. Works for green/blue screens and plain walls. */
+var BG_MODES=[
+ {id:'none',name:'Off',icon:'x',note:'Keep the original background'},
+ {id:'person',name:'Person cutout',icon:'person',note:'AI finds the person, drops the room'},
+ {id:'chroma',name:'Chroma key',icon:'eyedropper',note:'Drop one colour — green screen or plain wall'}];
+var BG_REPLACES=[
+ {id:'transparent',name:'See-through',note:'Shows whatever is underneath'},
+ {id:'blur',name:'Blurred',note:'Same shot, background blurred out'},
+ {id:'color',name:'Colour',note:'Flat studio colour'},
+ {id:'gradient',name:'Gradient',note:'Designed gradient backdrop'}];
+var BG_GRADIENTS=[
+ {id:'violet',name:'Violet studio',stops:['#7c5cff','#2b1055']},
+ {id:'sunset',name:'Sunset',stops:['#ff9a5c','#c2185b']},
+ {id:'ocean',name:'Ocean',stops:['#22d3ee','#1e3a8a']},
+ {id:'mint',name:'Mint',stops:['#6ee7b7','#065f46']},
+ {id:'gold',name:'Gold hour',stops:['#ffd23f','#b45309']},
+ {id:'mono',name:'Mono',stops:['#3f3f46','#09090b']}];
+var BG_COLORS=['#7c5cff','#ff4d8d','#22d3ee','#34d399','#ffd23f','#ffffff','#0b0b12'];
+var CHROMA_PRESETS=[
+ {id:'green',name:'Green screen',key:'#00b140'},
+ {id:'blue',name:'Blue screen',key:'#0047bb'},
+ {id:'white',name:'White wall',key:'#f2f2f2'},
+ {id:'black',name:'Black backdrop',key:'#101014'}];
+function bgGradient(id){for(var i=0;i<BG_GRADIENTS.length;i++)if(BG_GRADIENTS[i].id===id)return BG_GRADIENTS[i];return BG_GRADIENTS[0];}
+function defaultBg(){return{mode:'none',replace:'transparent',color:'#7c5cff',
+ gradient:'violet',key:'#00b140',tol:.18,soft:.12,spill:.7,
+ edge:.5,feather:.35,invert:false,blur:18};}
+function normalizeBg(bg){
+ var d=defaultBg(),o={};bg=bg||{};
+ o.mode=BG_MODES.some(function(m){return m.id===bg.mode;})?bg.mode:d.mode;
+ o.replace=BG_REPLACES.some(function(r){return r.id===bg.replace;})?bg.replace:d.replace;
+ o.color=/^#[0-9a-f]{6}$/i.test(bg.color||'')?bg.color:d.color;
+ o.key=/^#[0-9a-f]{6}$/i.test(bg.key||'')?bg.key:d.key;
+ o.gradient=bgGradient(bg.gradient).id;
+ o.tol=clamp(bg.tol==null?d.tol:bg.tol,.02,.6);
+ o.soft=clamp(bg.soft==null?d.soft:bg.soft,.01,.5);
+ o.spill=clamp(bg.spill==null?d.spill:bg.spill,0,1);
+ o.edge=clamp(bg.edge==null?d.edge:bg.edge,.1,.9);
+ o.feather=clamp(bg.feather==null?d.feather:bg.feather,.02,.9);
+ o.blur=clamp(bg.blur==null?d.blur:bg.blur,2,60);
+ o.invert=!!bg.invert;
+ return o;}
+function hexToRgb(hex){var m=/^#?([0-9a-f]{6})$/i.exec(hex||'');
+ if(!m)return{r:0,g:177,b:64};
+ var n=parseInt(m[1],16);return{r:(n>>16)&255,g:(n>>8)&255,b:n&255};}
+function rgbToHex(r,g,b){function h(v){return ('0'+clamp(Math.round(v),0,255).toString(16)).slice(-2);}
+ return '#'+h(r)+h(g)+h(b);}
+/* Chroma distance in Cb/Cr space (brightness ignored, so a shaded green
+   screen still keys). Near-grey keys (white/black walls) have no chroma,
+   so fall back to plain RGB distance. Returns alpha 0 (keyed out) .. 1. */
+function chromaAlpha(r,g,b,key,tol,soft){
+ tol=tol==null?.18:tol;soft=Math.max(.005,soft==null?.12:soft);
+ var d,kSat=Math.max(key.r,key.g,key.b)-Math.min(key.r,key.g,key.b);
+ if(kSat<24){
+  d=Math.sqrt((r-key.r)*(r-key.r)+(g-key.g)*(g-key.g)+(b-key.b)*(b-key.b))/441;
+ }else{
+  function cbcr(R,G,B){var y=.299*R+.587*G+.114*B;
+   return[(B-y)*.564,(R-y)*.713];}
+  var p=cbcr(r,g,b),k=cbcr(key.r,key.g,key.b);
+  d=Math.sqrt((p[0]-k[0])*(p[0]-k[0])+(p[1]-k[1])*(p[1]-k[1]))/255;
+ }
+ if(d<=tol)return 0;
+ if(d>=tol+soft)return 1;
+ var x=(d-tol)/soft;return x*x*(3-2*x);}
+/* Spill: pull the key colour's dominant channel back toward the other
+   two, so green fringes on hair/shoulders go neutral. amount 0..1. */
+function despill(r,g,b,key,amount){
+ if(!amount)return[r,g,b];
+ var ch=[r,g,b],k=[key.r,key.g,key.b];
+ var dom=k.indexOf(Math.max(k[0],k[1],k[2]));
+ var others=ch.filter(function(_,i){return i!==dom;});
+ var cap=Math.max(others[0],others[1]);
+ if(ch[dom]>cap)ch[dom]=cap+(ch[dom]-cap)*(1-amount);
+ return ch;}
+/* Apply chroma key in place to RGBA bytes. Returns fraction keyed out. */
+function applyChromaKey(data,bg){
+ bg=normalizeBg(bg);var key=hexToRgb(bg.key),keyed=0,n=data.length/4;
+ for(var i=0;i<data.length;i+=4){
+  var a=chromaAlpha(data[i],data[i+1],data[i+2],key,bg.tol,bg.soft);
+  if(a<1){data[i+3]=Math.round(data[i+3]*a);if(a<.5)keyed++;}
+  if(a>0&&bg.spill>0){
+   var d=despill(data[i],data[i+1],data[i+2],key,bg.spill*(1-a*.5));
+   data[i]=d[0];data[i+1]=d[1];data[i+2]=d[2];}}
+ return n?keyed/n:0;}
+/* Person mask confidence -> alpha, with edge threshold + feather width. */
+function maskAlpha(conf,bg){
+ bg=normalizeBg(bg);
+ var lo=bg.edge-bg.feather/2,hi=bg.edge+bg.feather/2;
+ var x=clamp((conf-lo)/Math.max(.01,hi-lo),0,1);
+ var a=x*x*(3-2*x);
+ return bg.invert?1-a:a;}
+/* Apply a float confidence mask (mw x mh) to RGBA bytes (w x h),
+   nearest-sampled. Returns fraction kept as person. */
+function applyPersonMask(data,w,h,mask,mw,mh,bg){
+ if(!mask||!mw||!mh)return 1;
+ var kept=0;
+ for(var y=0;y<h;y++){
+  var my=Math.min(mh-1,Math.floor(y/h*mh));
+  for(var x=0;x<w;x++){
+   var mx=Math.min(mw-1,Math.floor(x/w*mw));
+   var a=maskAlpha(mask[my*mw+mx],bg);
+   var i=(y*w+x)*4;
+   data[i+3]=Math.round(data[i+3]*a);
+   if(a>.5)kept++;}}
+ return w*h?kept/(w*h):0;}
+
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -1275,5 +1390,11 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  kfRemoveAt:kfRemoveAt,kfAt:kfAt,kfTimes:kfTimes,kfTotal:kfTotal,
  kfGraph:kfGraph,kfSlice:kfSlice,kfSplit:kfSplit,kfRemap:kfRemap,
  KF_PRESETS:KF_PRESETS,kfPreset:kfPreset,kfPresetKf:kfPresetKf,
- kfApplyPreset:kfApplyPreset};
+ kfApplyPreset:kfApplyPreset,
+ BG_MODES:BG_MODES,BG_REPLACES:BG_REPLACES,BG_GRADIENTS:BG_GRADIENTS,
+ BG_COLORS:BG_COLORS,CHROMA_PRESETS:CHROMA_PRESETS,bgGradient:bgGradient,
+ defaultBg:defaultBg,normalizeBg:normalizeBg,hexToRgb:hexToRgb,
+ rgbToHex:rgbToHex,chromaAlpha:chromaAlpha,despill:despill,
+ applyChromaKey:applyChromaKey,maskAlpha:maskAlpha,
+ applyPersonMask:applyPersonMask};
 });

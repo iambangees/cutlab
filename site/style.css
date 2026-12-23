@@ -319,3 +319,14 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 /* desktop: panel scrolls internally, stage stays on screen (Day 8 fix:
    long keyframe panel used to stretch the page and push preview away) */
 @media(min-width:821px){body{height:100dvh}main{min-height:0}#stageWrap{min-height:0}#stage{max-height:100%}#preview{max-height:max(180px,min(52vh,calc(100dvh - 625px)))}}
+
+/* Day 9: background removal panel */
+.bgPanel{display:flex;flex-direction:column;gap:10px;background:linear-gradient(165deg,#12291f,#14141f 58%);border:1px solid var(--line);border-radius:16px;padding:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.bgPanel .propHead{margin-top:0}
+.bgPanel .chiprow button{display:inline-flex;align-items:center;gap:6px}
+.bgPanel .chiprow button.on .ic{color:#fff}
+.bgKeyDot{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.5);flex:none}
+.bgGradients{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.bgGradient{min-height:52px;border-radius:12px;border:2px solid rgba(255,255,255,.18);padding:6px;align-items:flex-end;justify-content:flex-start}
+.bgGradient span{font-size:10.5px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.bgGradient.on{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.25)}

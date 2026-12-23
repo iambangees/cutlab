@@ -192,6 +192,24 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   export with keyframes still green).
 - **Day 9 — Background removal + chroma.** MediaPipe selfie cutout (blur/replace/transparent),
   chroma key with colour picker + spill control for green-screen clips.
+  ✅ **Done 2026-12-23.** Background removal panel on main clips AND overlays:
+  Person cutout (MediaPipe selfie segmentation, explicit download consent —
+  a few MB runtime + 244 KB model, cached, frames never leave the device;
+  GPU delegate with CPU fallback, edge tightness/feather sliders, invert)
+  and Chroma key with zero download (green/blue/white/black presets,
+  pick-from-preview eyedropper, tolerance/edge-softness/spill-cleanup
+  sliders, Cb/Cr keying so shaded screens still key). Replacement:
+  see-through (cutout floats, rectangle/border dropped on overlays),
+  blurred same-shot, flat colour, or 6 designed gradient backdrops.
+  Keying capped at 720px wide for phone realtime; preview, cover and both
+  export engines include it (fast export segments every frame exactly).
+  Verified: 243/243 unit + 150/150 browser (synthetic green-screen image
+  imported as overlay: subject kept/green gone pixel-checked, gradient
+  backdrop pixel-checked, person-mask compositing pixel-checked with a
+  synthetic mask, consent gate with no auto-download, no-emoji panel scan,
+  360px no overflow, real export still green). MediaPipe model download
+  itself not run in sandbox (no CDN) — owner's first Download tap on a
+  selfie clip is the live proof, same as Whisper Day 5.
 - **Day 10 — Templates.** 6 starter projects (Talking Head, Product Ad, Lyrics, Photo Story,
   Meme, Business Promo) with placeholder slots — tap, swap media, export. *Canva/CapCut taste-lending.*
 - **Day 11 — Audio polish.** Auto-duck music under voice, loudness normalise, noise gate,

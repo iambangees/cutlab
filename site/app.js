@@ -90,20 +90,156 @@ async function ensureMedia(){
 function total(){return Math.max(H.totalDur(project.clips),...project.audios.map(a=>a.start+a.dur),...overlays().map(o=>o.start+o.dur),0.1);}
 
 /* ---------- compositor ---------- */
-function drawSample(c,t,w,h,noLabel){const hue=(c.hue+t*22)%360;
- const g=ctx.createLinearGradient(0,0,w,h);
- g.addColorStop(0,'hsl('+hue+',85%,55%)');g.addColorStop(1,'hsl('+((hue+70)%360)+',85%,35%)');
- ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
- ctx.fillStyle='rgba(255,255,255,.18)';
+function drawSample(c,t,w,h,noLabel,g){g=g||ctx;const hue=(c.hue+t*22)%360;
+ const gr=g.createLinearGradient(0,0,w,h);
+ gr.addColorStop(0,'hsl('+hue+',85%,55%)');gr.addColorStop(1,'hsl('+((hue+70)%360)+',85%,35%)');
+ g.fillStyle=gr;g.fillRect(0,0,w,h);
+ g.fillStyle='rgba(255,255,255,.18)';
  for(let i=0;i<5;i++){const x=((i*197+t*60*(i+1))%(w+160))-80,y=(i*131+t*35)%h;
-  ctx.beginPath();ctx.arc(x,y,34+i*13,0,7);ctx.fill();}
- ctx.fillStyle='rgba(255,255,255,.92)';ctx.font='800 '+Math.round(w*.11)+'px system-ui';ctx.textAlign='center';
- if(!noLabel)ctx.fillText('CutLab',w/2,h*.52);}
+  g.beginPath();g.arc(x,y,34+i*13,0,7);g.fill();}
+ g.fillStyle='rgba(255,255,255,.92)';g.font='800 '+Math.round(w*.11)+'px system-ui';g.textAlign='center';
+ if(!noLabel)g.fillText('CutLab',w/2,h*.52);}
+
+/* ---------- Day 9: background removal + chroma key ----------
+   item.bg = {mode:'none'|'person'|'chroma', replace, ...} (helpers
+   normalizeBg). The raw frame is painted to a capped-size offscreen,
+   alpha is keyed/masked there, then composited over the replacement
+   (see-through / blurred / colour / gradient). Person masks come from
+   MediaPipe selfie segmentation, loaded ONLY after the user taps the
+   download button in the panel (runtime a few MB + ~244 KB model,
+   cached by the browser afterwards; frames never leave the device). */
+function bgOf(item){return H.normalizeBg(item&&item.bg);}
+function bgActive(item){return bgOf(item).mode!=='none'&&!bgPick;}
+let bgPick=null; /* {kind,id} while picking a key colour from preview */
+const seg={status:'idle',segmenter:null,error:'',masks:{},busy:{},last:{},ts:0};
+async function loadSegmenter(){
+ if(seg.segmenter)return seg.segmenter;
+ if(seg.status==='loading')throw new Error('loading');
+ seg.status='loading';seg.error='';refreshBgPanels();
+ try{
+  const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+  const fileset=await vision.FilesetResolver.forVisionTasks(
+   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  const opts=delegate=>({baseOptions:{delegate:delegate,
+    modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite'},
+   runningMode:'VIDEO',outputCategoryMask:false,outputConfidenceMasks:true});
+  try{seg.segmenter=await vision.ImageSegmenter.createFromOptions(fileset,opts('GPU'));}
+  catch(e){seg.segmenter=await vision.ImageSegmenter.createFromOptions(fileset,opts('CPU'));}
+  seg.status='ready';
+ }catch(e){seg.status='error';seg.error=(e&&e.message)||'download failed';}
+ refreshBgPanels();
+ if(seg.status!=='ready')throw new Error(seg.error||'segmenter failed');
+ render(playhead);
+ return seg.segmenter;}
+/* Run segmentation for one item's current frame; stores the float mask.
+   Throttled during playback; fast export awaits it per frame. */
+async function segmentItem(item,force){
+ if(!item||item.type==='sample'||!seg.segmenter)return false;
+ const m=mediaEls[item.id];
+ if(!m||!m.el||!(m.el.videoWidth||m.el.naturalWidth))return false;
+ const now=performance.now();
+ if(seg.busy[item.id])return false;
+ if(!force&&seg.last[item.id]&&now-seg.last[item.id]<70)return false;
+ seg.busy[item.id]=true;seg.last[item.id]=now;
+ try{
+  seg.ts=Math.max(seg.ts+1,Math.round(now));
+  const result=seg.segmenter.segmentForVideo(m.el,seg.ts);
+  const mask=result&&result.confidenceMasks&&result.confidenceMasks[0];
+  if(mask){
+   seg.masks[item.id]={data:Float32Array.from(mask.getAsFloat32Array()),
+    w:mask.width,h:mask.height};
+   if(result.close)result.close();
+   seg.busy[item.id]=false;
+   if(!exporting&&!playing)render(playhead);
+   return true;}
+ }catch(e){/* one bad frame must not kill playback */}
+ seg.busy[item.id]=false;return false;}
+function maybeSegment(item){
+ if(bgOf(item).mode==='person'&&seg.segmenter)segmentItem(item,false);}
+/* Fast export: exact mask per frame for every person-cutout item. */
+async function segmentFrameItems(t){
+ if(!seg.segmenter)return;
+ const jobs=[];
+ const at=H.clipAt(project.clips,t);
+ if(at&&bgOf(at.clip).mode==='person')jobs.push(segmentItem(at.clip,true));
+ for(const ov of overlays())
+  if(t>=ov.start&&t<ov.start+ov.dur&&bgOf(ov).mode==='person')
+   jobs.push(segmentItem(ov,true));
+ if(jobs.length)await Promise.all(jobs);}
+/* Paint an item's raw frame covering w x h on context g.
+   kind 'clip': full-frame cover. kind 'overlay': cover/contain per fit,
+   centred, with the sample label. Returns false when media is missing. */
+function paintRaw(g,item,kind,srcT,w,h){
+ if(item.type==='sample'){
+  if(kind==='overlay'){
+   g.save();g.scale(w/405,h/720);drawSample(item,srcT,405,720,true,g);g.restore();
+   g.fillStyle='rgba(255,255,255,.95)';g.textAlign='center';g.textBaseline='middle';
+   g.font='800 '+Math.max(11,w*.11)+'px system-ui';
+   g.fillText(item.name||'Overlay',w/2,h/2);
+  }else drawSample(item,srcT,w,h,false,g);
+  return true;}
+ const m=mediaEls[item.id];
+ if(m&&m.el&&(m.el.videoWidth||m.el.naturalWidth)){
+  const sw=m.el.videoWidth||m.el.naturalWidth,sh=m.el.videoHeight||m.el.naturalHeight;
+  if(kind==='overlay'&&item.fit==='contain'){
+   const sc=Math.min(w/sw,h/sh);
+   g.fillStyle='#14142a';g.fillRect(0,0,w,h);
+   g.drawImage(m.el,(w-sw*sc)/2,(h-sh*sc)/2,sw*sc,sh*sc);
+  }else{const r=H.coverRect(sw,sh,w,h,1);g.drawImage(m.el,r.x,r.y,r.w,r.h);}
+  return true;}
+ g.fillStyle='#181828';g.fillRect(0,0,w,h);
+ g.fillStyle='#888';g.font='600 '+Math.max(12,w*.07)+'px system-ui';
+ g.textAlign='center';g.textBaseline='middle';
+ g.fillText(item.name||'clip',w/2,h/2);
+ return false;}
+const cutCache={};
+function cutoutCanvas(item,kind,srcT,w,h){
+ /* Cap keying resolution: 720px wide is plenty for a soft edge and
+    keeps phones realtime; the result is scaled up smoothly. */
+ const scale=Math.min(1,720/Math.max(1,w));
+ const pw=Math.max(2,Math.round(w*scale)),ph=Math.max(2,Math.round(h*scale));
+ let slot=cutCache[item.id];
+ if(!slot){slot=cutCache[item.id]={canvas:document.createElement('canvas')};}
+ if(slot.canvas.width!==pw||slot.canvas.height!==ph){
+  slot.canvas.width=pw;slot.canvas.height=ph;}
+ const g=slot.canvas.getContext('2d',{willReadFrequently:true});
+ g.clearRect(0,0,pw,ph);
+ paintRaw(g,item,kind,srcT,pw,ph);
+ const bg=bgOf(item);
+ try{
+  const img=g.getImageData(0,0,pw,ph);
+  if(bg.mode==='chroma')H.applyChromaKey(img.data,bg);
+  else if(bg.mode==='person'){
+   const mask=seg.masks[item.id];
+   if(mask)H.applyPersonMask(img.data,pw,ph,mask.data,mask.w,mask.h,bg);
+   maybeSegment(item);}
+  g.putImageData(img,0,0);
+ }catch(e){/* tainted/odd frame: show raw rather than crash */}
+ return slot.canvas;}
+/* Replacement backdrop inside rect (x,y,w,h); caller clips if needed. */
+function paintBgReplace(item,kind,srcT,x,y,w,h){
+ const bg=bgOf(item);
+ if(bg.replace==='transparent')return;
+ if(bg.replace==='color'){ctx.fillStyle=bg.color;ctx.fillRect(x,y,w,h);return;}
+ if(bg.replace==='gradient'){
+  const stops=H.bgGradient(bg.gradient).stops;
+  const gr=ctx.createLinearGradient(x,y,x,y+h);
+  gr.addColorStop(0,stops[0]);gr.addColorStop(1,stops[1]);
+  ctx.fillStyle=gr;ctx.fillRect(x,y,w,h);return;}
+ /* blurred: same frame, scaled up a touch so blur edges stay covered */
+ ctx.save();
+ ctx.filter='blur('+Math.max(2,bg.blur*(w/405))+'px) saturate(1.15)';
+ const pad=bg.blur*(w/405)*1.6;
+ ctx.translate(x-pad,y-pad);
+ ctx.scale((w+pad*2)/w,(h+pad*2)/h);
+ paintRaw(ctx,item,kind,srcT,w,h);
+ ctx.restore();}
+
 function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
  opts=opts||{};
  ctx.save();ctx.globalAlpha=(c.opacity==null?1:c.opacity)*alpha;
  const fs=H.filterString(c);
- ctx.filter=(fs==='brightness(1.000) contrast(1.000) saturate(1.000)'&&!opts.extraFilter)?'none':fs+(opts.extraFilter?' '+opts.extraFilter:'');
+ const filt=(fs==='brightness(1.000) contrast(1.000) saturate(1.000)'&&!opts.extraFilter)?'none':fs+(opts.extraFilter?' '+opts.extraFilter:'');
  let zoom=(c.zoom||1)*(extraScale||1),ox=dx||0,oy=opts.dy||0;
  const prog=opts.dur?H.clamp(local/opts.dur,0,1):0;
  if(c.effect==='kenburns'&&!opts.noEffect){zoom*=1+prog*.18;ox+=(prog-.5)*w*.045;}
@@ -111,12 +247,15 @@ function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
  else if(c.effect==='pulse'&&!opts.noEffect){zoom*=1+Math.sin(prog*Math.PI*4)*.045;}
  else if(c.effect==='drift'&&!opts.noEffect){ox+=(prog-.5)*w*.09;}
  ctx.translate(w/2+ox,h/2+oy);ctx.scale(zoom,zoom);ctx.translate(-w/2,-h/2);
- if(c.type==='sample')drawSample(c,H.sourceTime(c,local),w,h);
- else{const m=mediaEls[c.id];
-  if(m&&m.el&&(m.el.videoWidth||m.el.naturalWidth)){
-   const sw=m.el.videoWidth||m.el.naturalWidth,sh=m.el.videoHeight||m.el.naturalHeight;
-   const r=H.coverRect(sw,sh,w,h,1);ctx.drawImage(m.el,r.x,r.y,r.w,r.h);}
-  else{ctx.fillStyle='#181828';ctx.fillRect(0,0,w,h);ctx.fillStyle='#888';ctx.font='600 28px system-ui';ctx.textAlign='center';ctx.fillText(c.name||'clip',w/2,h/2);}}
+ if(bgActive(c)){
+  ctx.filter='none';
+  paintBgReplace(c,'clip',H.sourceTime(c,local),0,0,w,h);
+  ctx.filter=filt;
+  ctx.drawImage(cutoutCanvas(c,'clip',H.sourceTime(c,local),w,h),0,0,w,h);
+ }else{
+  ctx.filter=filt;
+  paintRaw(ctx,c,'clip',H.sourceTime(c,local),w,h);
+ }
  ctx.restore();
  const adj=c.adj||{};if(adj.vignette){const g=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.35,w/2,h/2,Math.max(w,h)*.75);
   g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,'+adj.vignette+')');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}}
@@ -130,38 +269,31 @@ function drawOverlay(ov,t,w,h){
  const ow=r.w*anim.scale,oh=r.h*anim.scale;
  const x=cx-ow/2,y=cy-oh/2;
  const rad=ov.shape==='circle'?Math.min(ow,oh)/2:(ov.radius==null?.12:ov.radius)*Math.min(ow,oh);
+ const cut=bgActive(ov),seeThrough=cut&&bgOf(ov).replace==='transparent';
  ctx.save();
  ctx.translate(cx,cy);ctx.rotate((ov.rotation||0)*Math.PI/180);ctx.translate(-cx,-cy);
  ctx.globalAlpha=H.clamp(ov.opacity==null?1:ov.opacity,0,1)*anim.opacity;
  ctx.globalCompositeOperation=H.overlayBlend(ov.blend).css;
- if(ov.shadow){ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=Math.max(6,w*.03);ctx.shadowOffsetY=w*.012;}
- roundRect(x,y,ow,oh,rad);ctx.fillStyle='#14142a';ctx.fill();
+ if(ov.shadow&&!seeThrough){ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=Math.max(6,w*.03);ctx.shadowOffsetY=w*.012;}
+ if(!seeThrough){roundRect(x,y,ow,oh,rad);ctx.fillStyle='#14142a';ctx.fill();}
  ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0;
- ctx.save();roundRect(x,y,ow,oh,rad);ctx.clip();
+ ctx.save();
+ if(!seeThrough){roundRect(x,y,ow,oh,rad);ctx.clip();}
+ if(cut&&!seeThrough)paintBgReplace(ov,'overlay',H.overlaySourceTime(ov,t),x,y,ow,oh);
  if(ov.flip){ctx.translate(cx,0);ctx.scale(-1,1);ctx.translate(-cx,0);}
- if(ov.type==='sample'){
-  ctx.save();ctx.translate(x,y);ctx.scale(ow/w,oh/h);
-  drawSample(ov,H.overlaySourceTime(ov,t),w,h,true);ctx.restore();
-  ctx.fillStyle='rgba(255,255,255,.95)';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.font='800 '+Math.max(11,ow*.11)+'px system-ui';
-  ctx.fillText(ov.name||'Overlay',cx,cy);
+ if(cut){
+  if(seeThrough&&ov.shadow)
+   ctx.filter='drop-shadow(0 '+Math.round(w*.014)+'px '+Math.round(w*.03)+'px rgba(0,0,0,.55))';
+  ctx.drawImage(cutoutCanvas(ov,'overlay',H.overlaySourceTime(ov,t),ow,oh),x,y,ow,oh);
+  ctx.filter='none';
  }else{
-  const m=mediaEls[ov.id];
-  if(m&&m.el&&(m.el.videoWidth||m.el.naturalWidth)){
-   const sw=m.el.videoWidth||m.el.naturalWidth,sh=m.el.videoHeight||m.el.naturalHeight;
-   let dw,dh;
-   if(ov.fit==='contain'){const sc=Math.min(ow/sw,oh/sh);dw=sw*sc;dh=sh*sc;}
-   else{const sc=Math.max(ow/sw,oh/sh);dw=sw*sc;dh=sh*sc;}
-   ctx.drawImage(m.el,cx-dw/2,cy-dh/2,dw,dh);
-  }else{
-   ctx.fillStyle='#888';ctx.textAlign='center';ctx.textBaseline='middle';
-   ctx.font='600 '+Math.max(12,ow*.09)+'px system-ui';
-   ctx.fillText(ov.name||'overlay',cx,cy);
-  }
+  ctx.save();ctx.translate(x,y);
+  paintRaw(ctx,ov,'overlay',H.overlaySourceTime(ov,t),ow,oh);
+  ctx.restore();
  }
  ctx.restore();
  const bw=(ov.borderW==null?3:ov.borderW)*(w/405);
- if(bw>0.2){roundRect(x+bw/2,y+bw/2,ow-bw,oh-bw,Math.max(0,rad-bw/2));
+ if(bw>0.2&&!seeThrough){roundRect(x+bw/2,y+bw/2,ow-bw,oh-bw,Math.max(0,rad-bw/2));
   ctx.lineWidth=bw;ctx.strokeStyle=ov.borderColor||'#ffffff';ctx.stroke();}
  ctx.restore();
 }
@@ -490,6 +622,18 @@ $('#overlayInput').onchange=async e=>{snapshot();
 /* Drag / resize the selected overlay right on the preview. */
 canvas.addEventListener('pointerdown',e=>{
  if(exporting)return;
+ if(bgPick){ /* Day 9: sample the key colour, raw frame is showing */
+  const rect0=canvas.getBoundingClientRect();
+  const px=Math.floor((e.clientX-rect0.left)/rect0.width*canvas.width);
+  const py=Math.floor((e.clientY-rect0.top)/rect0.height*canvas.height);
+  const d=ctx.getImageData(H.clamp(px,0,canvas.width-1),H.clamp(py,0,canvas.height-1),1,1).data;
+  const item=bgPick.kind==='overlay'
+   ?overlays().find(o=>o.id===bgPick.id)
+   :project.clips.find(c=>c.id===bgPick.id);
+  bgPick=null;
+  if(item){snapshot();item.bg=Object.assign(bgOf(item),{key:H.rgbToHex(d[0],d[1],d[2])});
+   toast('Key colour picked — tune tolerance if edges remain','eyedropper');}
+  renderProps();render(playhead);save();e.preventDefault();return;}
  const rect=canvas.getBoundingClientRect();
  const fx=(e.clientX-rect.left)/rect.width,fy=(e.clientY-rect.top)/rect.height;
  const ratio=canvas.width/canvas.height;
@@ -784,6 +928,113 @@ function updateKfPlayhead(){
   const gp=panel.querySelector('.kfGraphPlay');
   if(gp){gp.setAttribute('x1',frac*100);gp.setAttribute('x2',frac*100);}});}
 
+/* ---------- Day 9: background panel (clip + overlay) ---------- */
+function refreshBgPanels(){if(project)renderProps();}
+function bgPanelHtml(item,kind){
+ const bg=bgOf(item);
+ let html='<div class="bgPanel">'+
+  '<div class="propHead">'+I('cutout',15)+'Background removal</div>'+
+  '<div class="chiprow">'+H.BG_MODES.map(m=>
+   '<button data-bgmode="'+m.id+'" class="'+(bg.mode===m.id?'on':'')+
+   '" title="'+m.note+'">'+I(m.icon,15)+m.name+'</button>').join('')+'</div>';
+ if(bg.mode==='none'){
+  html+='<p class="note">'+I('info',14)+'<span>Person cutout drops the room behind you (CapCut-style, on this device). Chroma key drops one colour — a green screen, blue screen or plain wall — with no download.</span></p></div>';
+  return html;}
+ html+='<div class="propHead">'+I('layers',15)+'Replace with</div><div class="chiprow">'+
+  H.BG_REPLACES.map(r=>'<button data-bgreplace="'+r.id+'" class="'+
+   (bg.replace===r.id?'on':'')+'" title="'+r.note+'">'+r.name+'</button>').join('')+'</div>';
+ if(bg.replace==='gradient')
+  html+='<div class="bgGradients">'+H.BG_GRADIENTS.map(gr=>
+   '<button data-bggradient="'+gr.id+'" class="bgGradient'+(bg.gradient===gr.id?' on':'')+
+   '" style="background:linear-gradient(160deg,'+gr.stops[0]+','+gr.stops[1]+')" title="'+
+   gr.name+' backdrop" aria-label="'+gr.name+' backdrop"><span>'+gr.name+'</span></button>').join('')+'</div>';
+ if(bg.replace==='color')
+  html+='<div class="ovSwatches">'+H.BG_COLORS.map(c=>
+   '<button class="swatch'+(bg.color===c?' on':'')+'" data-bgcolor="'+c+
+   '" style="background:'+c+'" title="Backdrop '+c+'" aria-label="Backdrop colour"></button>').join('')+
+   '<input type="color" data-bgcolorinput value="'+bg.color+'" title="Custom backdrop colour"></div>';
+ if(bg.replace==='blur')
+  html+='<label><span class="sliderLabel"><span>Blur strength</span><b>'+Math.round(bg.blur)+'</b></span>'+
+   '<input type="range" data-bgrange="blur" min="2" max="60" step="1" value="'+bg.blur+'"></label>';
+ if(bg.mode==='chroma'){
+  html+='<div class="propHead">'+I('eyedropper',15)+'Key colour</div><div class="chiprow">'+
+   H.CHROMA_PRESETS.map(p=>'<button data-bgkeypreset="'+p.key+'" class="'+
+    (bg.key.toLowerCase()===p.key?'on':'')+'"><span class="bgKeyDot" style="background:'+
+    p.key+'"></span>'+p.name+'</button>').join('')+'</div>'+
+   '<div class="ovSwatches"><input type="color" data-bgkeyinput value="'+bg.key+
+   '" title="Exact key colour">'+
+   '<button data-bgpick class="'+(bgPick&&bgPick.id===item.id?'on':'')+'">'+
+   I('eyedropper',15)+(bgPick&&bgPick.id===item.id?'Tap the background on the preview…':'Pick from preview')+'</button></div>'+
+   '<label><span class="sliderLabel"><span>Tolerance</span><b>'+Math.round(bg.tol*100)+'%</b></span>'+
+   '<input type="range" data-bgrange="tol" min="0.02" max="0.6" step="0.01" value="'+bg.tol+'"></label>'+
+   '<label><span class="sliderLabel"><span>Edge softness</span><b>'+Math.round(bg.soft*100)+'%</b></span>'+
+   '<input type="range" data-bgrange="soft" min="0.01" max="0.5" step="0.01" value="'+bg.soft+'"></label>'+
+   '<label><span class="sliderLabel"><span>Spill cleanup</span><b>'+Math.round(bg.spill*100)+'%</b></span>'+
+   '<input type="range" data-bgrange="spill" min="0" max="1" step="0.05" value="'+bg.spill+'"></label>'+
+   '<p class="note">'+I('info',14)+'<span>Raise tolerance until the screen disappears, then softness until edges stop looking cut with scissors. Spill cleanup removes the colour fringe on hair and shoulders. Avoid wearing the key colour.</span></p>';
+ }else{ /* person */
+  if(item.type==='sample')
+   html+='<p class="note">'+I('alert',14)+'<span>This is a sample graphic, not a person — person cutout works on your own video or photo. Chroma key works here.</span></p>';
+  else if(seg.status==='ready')
+   html+='<p class="note">'+I('checkCircle',14)+'<span>Person finder ready on this device. One clear person works best; busy backgrounds and fast movement soften the edges.</span></p>';
+  else if(seg.status==='loading')
+   html+='<p class="note">'+I('timer',14)+'<span>Downloading the person finder… keep this tab open.</span></p>';
+  else
+   html+='<p class="note">'+I('download',14)+'<span>First use downloads the person finder once (a few MB runtime + a small 244 KB model), then it is cached. Your video never leaves this device.</span></p>'+
+    '<button class="big" data-bgload>'+I('download',17)+' Download person finder</button>'+
+    (seg.status==='error'?'<p class="note">'+I('alert',14)+'<span>Download failed ('+seg.error+'). Check your connection and try again — chroma key needs no download.</span></p>':'');
+  html+='<label><span class="sliderLabel"><span>Edge tightness</span><b>'+Math.round(bg.edge*100)+'%</b></span>'+
+   '<input type="range" data-bgrange="edge" min="0.1" max="0.9" step="0.01" value="'+bg.edge+'"></label>'+
+   '<label><span class="sliderLabel"><span>Edge feather</span><b>'+Math.round(bg.feather*100)+'%</b></span>'+
+   '<input type="range" data-bgrange="feather" min="0.02" max="0.9" step="0.01" value="'+bg.feather+'"></label>'+
+   '<label class="checkRow"><input type="checkbox" data-bginvert '+(bg.invert?'checked':'')+
+   '><span>Keep the background instead (drop the person)</span></label>';
+ }
+ if(kind==='overlay'&&bg.replace==='transparent')
+  html+='<p class="note">'+I('info',14)+'<span>See-through overlays drop the rectangle, border and shape — only the cutout floats. Drag it on the preview like any overlay.</span></p>';
+ html+='</div>';
+ return html;}
+function bindBgPanel(box,item,kind){
+ if(!box||!item)return;
+ const set=(patch,snap)=>{if(snap)snapshot();
+  item.bg=Object.assign(bgOf(item),patch);
+  renderProps();render(playhead);save();
+  if(item.bg.mode==='person')segmentItem(item,true);};
+ box.querySelectorAll('[data-bgmode]').forEach(b=>b.onclick=()=>{
+  const mode=b.dataset.bgmode;
+  set({mode:mode},true);
+  if(mode==='person'&&seg.status!=='ready'&&item.type!=='sample')
+   toast('Tap Download person finder when you are ready — nothing downloads yet','cutout');
+  else if(mode!=='none')toast(mode==='chroma'?'Chroma key on — tune tolerance until the screen goes':'Person cutout on','cutout');});
+ box.querySelectorAll('[data-bgreplace]').forEach(b=>b.onclick=()=>set({replace:b.dataset.bgreplace},true));
+ box.querySelectorAll('[data-bggradient]').forEach(b=>b.onclick=()=>set({gradient:b.dataset.bggradient},true));
+ box.querySelectorAll('[data-bgcolor]').forEach(b=>b.onclick=()=>set({color:b.dataset.bgcolor},true));
+ box.querySelectorAll('[data-bgkeypreset]').forEach(b=>b.onclick=()=>set({key:b.dataset.bgkeypreset},true));
+ const ci=box.querySelector('[data-bgcolorinput]');
+ if(ci)ci.oninput=e=>{item.bg=Object.assign(bgOf(item),{color:e.target.value});render(playhead);save();};
+ const ki=box.querySelector('[data-bgkeyinput]');
+ if(ki)ki.oninput=e=>{item.bg=Object.assign(bgOf(item),{key:e.target.value});render(playhead);save();};
+ const pick=box.querySelector('[data-bgpick]');
+ if(pick)pick.onclick=()=>{
+  if(bgPick&&bgPick.id===item.id){bgPick=null;renderProps();render(playhead);return;}
+  bgPick={kind:kind,id:item.id};renderProps();render(playhead);
+  toast('Now tap the background colour on the preview','eyedropper');};
+ const load=box.querySelector('[data-bgload]');
+ if(load)load.onclick=async()=>{
+  try{await loadSegmenter();toast('Person finder ready — cutout is live','cutout');
+   segmentItem(item,true);render(playhead);}
+  catch(e){toast('Person finder download failed — chroma key still works','alert');}};
+ box.querySelectorAll('[data-bgrange]').forEach(inp=>inp.oninput=e=>{
+  const patch={};patch[inp.dataset.bgrange]=parseFloat(e.target.value);
+  item.bg=Object.assign(bgOf(item),patch);
+  const label=inp.closest('label').querySelector('b');
+  if(label)label.textContent=inp.dataset.bgrange==='blur'
+   ?Math.round(patch.blur):Math.round(patch[inp.dataset.bgrange]*100)+'%';
+  render(playhead);save();});
+ const inv=box.querySelector('[data-bginvert]');
+ if(inv)inv.onchange=e=>set({invert:e.target.checked},true);
+}
+
 /* ---------- Day 7: overlay props ---------- */
 function renderOverlayProps(){
  const box=$('#overlayProps');if(!box)return;
@@ -829,6 +1080,7 @@ function renderOverlayProps(){
   '<div class="propHead">'+I('blend',15)+'Blend mode</div><div class="chiprow">'+
   H.OVERLAY_BLENDS.map(b=>'<button data-ovblend="'+b.id+'" class="'+((ov.blend||'normal')===b.id?'on':'')+'" title="'+b.name+' blend">'+b.name+'</button>').join('')+'</div>'+
   '<p class="note">'+I('info',14)+'<span>Screen drops dark backgrounds (glow overlays), Multiply drops light ones. Normal is the everyday PiP.</span></p>'+
+  bgPanelHtml(ov,'overlay')+
   '<div class="propHead">'+I('sparkles',15)+'Entrance</div><div class="chiprow">'+
   H.OVERLAY_ANIMS.map(a=>'<button data-ovanim="'+a+'" class="'+((ov.anim||'none')===a?'on':'')+'">'+a.replace('-',' ')+'</button>').join('')+'</div>'+
   kfPanelHtml(ov,'overlay')+
@@ -877,6 +1129,7 @@ function renderOverlayProps(){
  const fl=$('#ovFlip');if(fl)fl.onchange=e=>{ov.flip=e.target.checked;render(playhead);save();};
  const ft=$('#ovFit');if(ft)ft.onchange=e=>{ov.fit=e.target.checked?'contain':'cover';render(playhead);save();};
  bindKfPanel(box,ov,'overlay');
+ bindBgPanel(box,ov,'overlay');
 }
 
 function renderProps(){
@@ -899,6 +1152,7 @@ function renderProps(){
   '<label>Zoom <input type="range" id="cpZoom" min="1" max="2.5" step="0.05" value="'+(c.zoom||1)+'"></label>'+
   '<label>Opacity <input type="range" id="cpOp" min="0.15" max="1" step="0.05" value="'+(c.opacity==null?1:c.opacity)+'"></label>'+
   '<label>Clip volume <input type="range" id="cpVol" min="0" max="1" step="0.05" value="'+(c.volume==null?1:c.volume)+'"></label>'+
+  bgPanelHtml(c,'clip')+
   '<p class="note">'+I('trim',14)+'<span>'+c.name+' · '+H.fmtTime(H.clipDur(c))+' on timeline. Drag clip edges to trim, drag clip to reorder.</span></p>'
   :emptyState('film','Select a clip on the timeline to edit its speed, transition and effects.');
  if(c){$$('#clipProps [data-speed]').forEach(b=>b.onclick=()=>{snapshot();c.speed=parseFloat(b.dataset.speed);refresh();save();});
@@ -906,7 +1160,8 @@ function renderProps(){
   $$('#clipProps [data-fx]').forEach(b=>b.onclick=()=>{snapshot();c.effect=b.dataset.fx;renderProps();render(playhead);save();});
   $('#cpZoom').oninput=e=>{c.zoom=parseFloat(e.target.value);render(playhead);save();};
   $('#cpOp').oninput=e=>{c.opacity=parseFloat(e.target.value);render(playhead);save();};
-  $('#cpVol').oninput=e=>{c.volume=parseFloat(e.target.value);save();};}
+  $('#cpVol').oninput=e=>{c.volume=parseFloat(e.target.value);save();};
+  bindBgPanel($('#clipProps'),c,'clip');}
  /* text props */
  const tx=project.texts.find(x=>x.id===sel.id);
  const txEff=tx?H.kfSample(tx,H.clamp(playhead-tx.start,0,tx.dur)):null;
@@ -2242,6 +2497,7 @@ async function runExportFast(p,bits,prog,progLabel){
    if(exportCancel){await output.cancel().catch(()=>{});const e=new Error('cancelled');e.cancelled=true;throw e;}
    const t=Math.min(H.frameTime(i,fps),Math.max(0,dur-0.001));
    await seekFrameSources(t);
+   await segmentFrameItems(t); /* Day 9: exact person mask per frame */
    playhead=t;render(t,true);
    await videoSource.add(H.frameTime(i,fps),1/fps,
     H.isKeyframeFrame(i,fps,starts)?{keyFrame:true}:undefined);
@@ -2404,6 +2660,7 @@ document.addEventListener('keydown',e=>{
    srt:()=>H.cuesToSrt(captions().cues),vtt:()=>H.cuesToVtt(captions().cues)},
   overlays:{list:overlays,renderProps:renderOverlayProps},
   keyframes:{ui:kfUI,panel:kfPanelHtml},
+ background:{seg:()=>seg,panel:bgPanelHtml,loadSegmenter,segmentItem,bgOf},
   transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
    render:renderTranscriptPanel,words:transcriptWords}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);

@@ -518,4 +518,49 @@ ok('keyframe + curve + expand icons exist',
 ok('kf groups cover pos/scale/rot/opacity',
  H.KF_GROUPS.length===4&&H.kfGroup('pos').props.join()=== 'x,y');
 
+/* Day 9: background removal + chroma key */
+ok('bg modes/replaces/gradients depth',
+ H.BG_MODES.length===3&&H.BG_REPLACES.length===4&&H.BG_GRADIENTS.length===6&&
+ H.CHROMA_PRESETS.length===4&&H.BG_COLORS.length>=6);
+ok('bg icons present', ['cutout','person','eyedropper'].every(n=>H.ICONS[n]));
+ok('normalizeBg defaults + clamps',(()=>{const b=H.normalizeBg({mode:'bogus',tol:9,soft:0,key:'nope'});
+ return b.mode==='none'&&b.tol===.6&&b.soft===.01&&b.key==='#00b140'&&b.replace==='transparent';})());
+ok('normalizeBg keeps valid person/blur',(()=>{const b=H.normalizeBg({mode:'person',replace:'blur',blur:24,invert:true});
+ return b.mode==='person'&&b.replace==='blur'&&b.blur===24&&b.invert===true;})());
+ok('hex/rgb roundtrip',H.rgbToHex(0,177,64)==='#00b140'&&
+ JSON.stringify(H.hexToRgb('#0047bb'))==='{"r":0,"g":71,"b":187}');
+const greenKey=H.hexToRgb('#00b140');
+ok('chroma: exact green keys out',H.chromaAlpha(0,177,64,greenKey)===0);
+ok('chroma: shaded green still keys (brightness ignored)',
+ H.chromaAlpha(0,90,32,greenKey)<.1);
+ok('chroma: skin tone kept',H.chromaAlpha(220,160,130,greenKey)===1);
+ok('chroma: red shirt kept',H.chromaAlpha(200,30,40,greenKey)===1);
+ok('chroma: edge colour partial alpha',(()=>{const a=H.chromaAlpha(150,180,120,greenKey,.18,.3);
+ return a>0&&a<1;})());
+ok('chroma: higher tolerance keys more',H.chromaAlpha(150,180,120,greenKey,.4,.1)===0);
+ok('chroma: blue screen keys blue not skin',
+ H.chromaAlpha(0,71,187,H.hexToRgb('#0047bb'))===0&&
+ H.chromaAlpha(220,160,130,H.hexToRgb('#0047bb'))===1);
+ok('chroma: white wall keys white not dark hair',
+ H.chromaAlpha(242,242,242,H.hexToRgb('#f2f2f2'))===0&&
+ H.chromaAlpha(30,25,20,H.hexToRgb('#f2f2f2'))===1);
+ok('despill pulls green fringe to neutral',(()=>{const d=H.despill(120,200,110,greenKey,1);
+ return d[1]===120&&d[0]===120;})());
+ok('despill amount 0 is identity',H.despill(120,200,110,greenKey,0)[1]===200);
+ok('applyChromaKey alphas + fraction',(()=>{const data=new Uint8ClampedArray(
+ [0,177,64,255, 220,160,130,255, 0,177,64,255, 200,30,40,255]);
+ const frac=H.applyChromaKey(data,{mode:'chroma',key:'#00b140'});
+ return frac===.5&&data[3]===0&&data[7]===255&&data[11]===0&&data[15]===255;})());
+ok('maskAlpha person/background/invert',
+ H.maskAlpha(.95,{})>.95&&H.maskAlpha(.05,{})<.05&&
+ H.maskAlpha(.95,{invert:true})<.05);
+ok('maskAlpha feather softens mid confidence',(()=>{const hard=H.maskAlpha(.62,{edge:.5,feather:.04});
+ const soft=H.maskAlpha(.62,{edge:.5,feather:.8});return hard>.95&&soft<.8&&soft>.5;})());
+ok('applyPersonMask scales mask to frame',(()=>{const data=new Uint8ClampedArray(4*4*4).fill(255);
+ const mask=new Float32Array([1,0,1,0]); /* 2x2 checker */
+ const kept=H.applyPersonMask(data,4,4,mask,2,2,{});
+ return kept===.5&&data[3]===255&&data[7]===255&&data[(0*4+2)*4+3]===0;})());
+ok('applyPersonMask missing mask keeps frame',
+ H.applyPersonMask(new Uint8ClampedArray(16).fill(255),2,2,null,0,0,{})===1);
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

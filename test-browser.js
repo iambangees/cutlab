@@ -505,6 +505,111 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
    EMOJI.test(document.querySelector('#textProps').textContent);});
  log('no emoji in keyframe panels (DOM scan)',!emojiInKf);
 
+
+ // Day 9: background removal + chroma key (synthetic green screen)
+ const gsData=await page.evaluate(()=>{
+  const c=document.createElement('canvas');c.width=400;c.height=400;
+  const x=c.getContext('2d');x.fillStyle='#00b140';x.fillRect(0,0,400,400);
+  x.fillStyle='#dc281e';x.beginPath();x.arc(200,200,95,0,7);x.fill();
+  x.fillStyle='#dca082';x.fillRect(170,285,60,115);
+  return c.toDataURL('image/png');});
+ const gsPath=path.join(__dirname,'test-greenscreen.png');
+ fs.writeFileSync(gsPath,Buffer.from(gsData.split(',')[1],'base64'));
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="media"]').click();
+  window.__cutlab.setPlayhead(0.5);});
+ const ovBefore9=await page.evaluate(()=>window.__cutlab.project.overlays.length);
+ const ovInput9=await page.$('#overlayInput');
+ await ovInput9.uploadFile(gsPath);
+ await page.waitForFunction(n=>window.__cutlab.project.overlays.length===n+1,
+  {timeout:10000},ovBefore9);
+ await sleep(400);
+ await page.evaluate(()=>{const o=window.__cutlab.project.overlays.at(-1);
+  Object.assign(o,{start:.2,dur:3,x:.5,y:.5,size:.9,anim:'none',kf:null,
+   shadow:false,borderW:0,opacity:1,blend:'normal',rotation:0});
+  window.__cutlab.setPlayhead(0.7);});
+ log('bg panel on overlay: 3 modes',
+  await page.$$eval('#overlayProps .bgPanel [data-bgmode]',n=>n.length)===3);
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-bgmode="chroma"]').click());
+ await sleep(300);
+ log('chroma on: replace chips, key presets, 3 sliders',
+  await page.evaluate(()=>{const o=window.__cutlab.project.overlays.at(-1);
+   return o.bg&&o.bg.mode==='chroma';})&&
+  await page.$$eval('#overlayProps [data-bgreplace]',n=>n.length)===4&&
+  await page.$$eval('#overlayProps [data-bgkeypreset]',n=>n.length)===4&&
+  await page.$$eval('#overlayProps .bgPanel [data-bgrange]',n=>n.length)===3);
+ const chromaPx=await page.evaluate(()=>{
+  window.__cutlab.render(0.7,true);
+  const c=document.getElementById('preview'),x=c.getContext('2d');
+  const px=(fx,fy)=>Array.from(x.getImageData(
+   Math.floor(fx*c.width),Math.floor(fy*c.height),1,1).data);
+  return{centre:px(.5,.5),corner:px(.1,.28)};});
+ log('chroma pixel proof: subject kept, green screen gone',
+  chromaPx.centre[0]>150&&chromaPx.centre[1]<100&&
+  !(chromaPx.corner[1]>120&&chromaPx.corner[0]<80&&chromaPx.corner[2]<110),
+  JSON.stringify(chromaPx));
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-bgreplace="gradient"]').click());
+ await sleep(300);
+ log('gradient backdrop: 6 designed gradients',
+  await page.$$eval('#overlayProps .bgGradient',n=>n.length)===6);
+ const gradPx=await page.evaluate(()=>{
+  window.__cutlab.render(0.7,true);
+  const c=document.getElementById('preview'),x=c.getContext('2d');
+  return Array.from(x.getImageData(Math.floor(.1*c.width),
+   Math.floor(.28*c.height),1,1).data);});
+ log('gradient actually paints behind cutout (violet corner)',
+  gradPx[2]>170&&gradPx[2]>gradPx[0],JSON.stringify(gradPx));
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-bgreplace="blur"]').click());
+ await sleep(250);
+ log('blur replace adds blur slider',
+  await page.$$eval('#overlayProps [data-bgrange="blur"]',n=>n.length)===1);
+ await page.evaluate(()=>document.querySelector('#overlayProps [data-bgmode="person"]').click());
+ await sleep(300);
+ log('person mode: explicit download consent, nothing auto-downloaded',
+  await page.$$eval('#overlayProps [data-bgload]',n=>n.length)===1&&
+  await page.evaluate(()=>document.querySelector('#overlayProps .bgPanel').textContent.includes('244 KB')&&
+   window.__cutlab.background.seg().status==='idle'));
+ log('person edge/feather sliders + invert present',
+  await page.$$eval('#overlayProps [data-bgrange="edge"], #overlayProps [data-bgrange="feather"], #overlayProps [data-bginvert]',n=>n.length)===3);
+ // fake a person mask (left half person) to prove mask compositing
+ const maskPx=await page.evaluate(()=>{
+  const o=window.__cutlab.project.overlays.at(-1);
+  o.bg=Object.assign({},o.bg,{replace:'color',color:'#ffffff'});
+  const seg=window.__cutlab.background.seg();
+  const data=new Float32Array(40*40);
+  for(let y=0;y<40;y++)for(let x=0;x<20;x++)data[y*40+x]=1;
+  seg.masks[o.id]={data,w:40,h:40};
+  window.__cutlab.render(0.7,true);
+  const c=document.getElementById('preview'),x=c.getContext('2d');
+  const px=(fx,fy)=>Array.from(x.getImageData(
+   Math.floor(fx*c.width),Math.floor(fy*c.height),1,1).data);
+  const left=px(.42,.5),right=px(.58,.5);
+  delete seg.masks[o.id];
+  return{left,right};});
+ log('person mask composites: kept half red, dropped half not',
+  maskPx.left[0]>150&&!(maskPx.right[0]>150&&maskPx.right[1]<100),
+  JSON.stringify(maskPx));
+ await page.evaluate(()=>{document.querySelector('#overlayProps [data-bgmode="chroma"]').click();
+  document.querySelector('#overlayProps [data-bgreplace="transparent"]').click();});
+ await sleep(300);
+ const emojiInBg=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.querySelector('#overlayProps .bgPanel').textContent);});
+ log('no emoji in background panel (DOM scan)',!emojiInBg);
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(0.7);
+  const tb=document.getElementById('tabBody');
+  const panel=document.querySelector('#overlayProps .bgPanel');
+  tb.scrollTop+=panel.getBoundingClientRect().top-tb.getBoundingClientRect().top-8;
+  window.scrollTo(0,0);});
+ await sleep(300);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-bgremove.png')});
+ // main clip gets the same panel
+ await page.click('#tabs button[data-tab="clip"]');await sleep(300);
+ log('bg panel also on main clip',
+  await page.$$eval('#clipProps .bgPanel [data-bgmode]',n=>n.length)===3);
+ await page.evaluate(()=>{const p=window.__cutlab.project;
+  p.overlays=p.overlays.slice(0,1);
+  Object.assign(p.overlays[0],{start:.2,dur:1.6,bg:null});});
+
  // Day 3: export presets + cover picker, then a real short export
  await page.evaluate(()=>{const p=window.__cutlab.project;p.clips=p.clips.slice(0,1);p.clips[0].trimEnd=2;p.clips[0].preset='none';p.clips[0].effect='none';p.clips[0].transition='none';p.clips[0].adj={};p.audios[0].dur=2;});
  try{const cdp=await page.createCDPSession();
@@ -638,6 +743,14 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('keyframe presets visible on mobile',
   await page.$$eval('#overlayProps .kfPresets button',n=>n.length)>=12);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-keyframes-mobile.png')});
+ await page.evaluate(()=>{document.querySelector('#overlayProps [data-bgmode="chroma"]').click();});
+ await sleep(300);
+ await page.evaluate(()=>document.querySelector('#overlayProps .bgPanel').scrollIntoView());
+ await sleep(400);
+ const overflowBg=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with background panel',!overflowBg);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-bgremove-mobile.png')});
+ await page.evaluate(()=>{document.querySelector('#overlayProps [data-bgmode="none"]').click();});
  await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('exportBtn').click();});await sleep(900);
  const overflow4=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with export modal',!overflow4);
