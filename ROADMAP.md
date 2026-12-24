@@ -212,6 +212,21 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   selfie clip is the live proof, same as Whisper Day 5.
 - **Day 10 — Templates.** 6 starter projects (Talking Head, Product Ad, Lyrics, Photo Story,
   Meme, Business Promo) with placeholder slots — tap, swap media, export. *Canva/CapCut taste-lending.*
+  ✅ **Done 2026-12-24.** Media tab: 6 template cards with aspect-true preview diagrams
+  (slot bars = pacing), 4 colour themes (Signature/Ocean/Sunset/Mint) that recolour
+  placeholders + accent text, meta line (aspect · seconds · slots · beat). Using one
+  builds a real project — pacing, transitions, effects, styled placeholder words,
+  stickers, Talking Head captions, generated beat where it fits — with every clip a
+  labelled placeholder slot (preview + timeline show the slot name, dashed outline).
+  Slot checklist with progress bar: Replace swaps your video/photo in keeping the
+  slot's length/filter/transition (longer video trimmed to slot, edge-drag extends;
+  shorter shortens; photos hold), re-swap anytime, Clip tab banner does the same.
+  Save-current-as-template turns any edit into a reusable recipe (clips become empty
+  slots, text/captions/pacing kept, music dropped) stored on-device, use/delete list.
+  Previous project stays under Projects; undo restores. Verified: 256/256 unit +
+  164/164 browser (picker/themes, product-ad load + beat, real slot file swap with
+  pacing kept, progress, save + reuse own template, talking-head captions, no-emoji
+  templates scan, 360px no overflow, real export still green).
 - **Day 11 — Audio polish.** Auto-duck music under voice, loudness normalise, noise gate,
   voice EQ presets, sound-effect mini-library (generated whoosh/pop/click via WebAudio).
 - **Day 12 — Colour.** LUT (.cube) import + 8 built-in looks, HSL sliders, histogram,

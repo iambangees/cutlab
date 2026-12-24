@@ -5,6 +5,19 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Day 10 sprint — templates (2026-12-24)
+
+The Media tab opens with **Templates**: Talking Head, Product Ad, Lyrics
+Video, Photo Story, Meme / Skit and Business Promo, each with an aspect-true
+preview diagram, four colour themes, and its pacing, transitions, styled
+placeholder words (plus captions on Talking Head and a generated beat where
+it fits) already placed. Every clip is a labelled placeholder slot — the
+slot checklist tracks progress and **Replace** swaps your video/photo in
+while keeping the slot's length, filter and transition (longer video is
+trimmed to the slot; drag its edge to extend). **Save current** turns any of
+your own edits into a reusable template: clips become empty slots, text and
+pacing stay, music does not. Templates and projects stay on the device.
+
 ## Day 9 sprint — background removal + chroma key (2026-12-23)
 
 Select a main clip or an overlay and open **Background removal**. **Person

@@ -135,7 +135,13 @@ var ICONS={
  expand:'<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><path d="m4 4 6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/>',
  cutout:'<circle cx="12" cy="7.5" r="3.2"/><path d="M5.5 20.5c.8-3.8 3.4-5.7 6.5-5.7s5.7 1.9 6.5 5.7"/><path d="M3 3.5h4M3 3.5v4M21 3.5h-4M21 3.5v4" stroke-dasharray="2.2 2.4"/>',
  person:'<circle cx="12" cy="7.5" r="3.4"/><path d="M5 20.5c.9-4 3.6-6 7-6s6.1 2 7 6"/>',
- eyedropper:'<path d="m14.5 4.5 5 5L11 18H6v-5Z"/><path d="m13 6 5 5M5.5 18.5 3 21"/>'
+ eyedropper:'<path d="m14.5 4.5 5 5L11 18H6v-5Z"/><path d="m13 6 5 5M5.5 18.5 3 21"/>',
+ layout:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M9.5 9.5V20"/>',
+ swap:'<path d="M7 4 3.8 7.2 7 10.4"/><path d="M3.8 7.2H17a3.5 3.5 0 0 1 3.5 3.5v.8"/><path d="m17 20 3.2-3.2L17 13.6"/><path d="M20.2 16.8H7a3.5 3.5 0 0 1-3.5-3.5v-.8"/>',
+ briefcase:'<rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M9 7.5V6a3 3 0 0 1 3-3h0a3 3 0 0 1 3 3v1.5M3 12.8h18"/>',
+ megaphone:'<path d="m4 11 13-5.5v13L4 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.6"/><path d="M19.8 9.5a4.6 4.6 0 0 1 0 5"/>',
+ tag:'<path d="M3.5 12.5v-8a1 1 0 0 1 1-1h8L21 12l-8.5 8.5Z"/><circle cx="8" cy="8" r="1.6"/>',
+ laugh:'<circle cx="12" cy="12" r="9"/><path d="M7.5 10.2c.8-.9 2-.9 2.8 0M13.7 10.2c.8-.9 2-.9 2.8 0"/><path d="M6.8 13.8a6.6 6.6 0 0 0 10.4 0Z"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -1350,6 +1356,209 @@ function applyPersonMask(data,w,h,mask,mw,mh,bg){
  return w*h?kept/(w*h):0;}
 
 
+/* ================= Day 10: templates =================
+   Starter projects that lend taste (CapCut/Canva pattern): pacing,
+   transitions, text styles and captions are already placed; every
+   clip is a labelled placeholder slot the user swaps their own
+   video/photo into. Pure data + builders, unit-tested; app.js owns
+   the picker UI, file swapping and IndexedDB for user templates. */
+var TEMPLATE_THEMES=[
+ {id:'signature',name:'Signature',hueShift:0,accent:'#ff4d8d',swatch:['#7c5cff','#ff4d8d']},
+ {id:'ocean',name:'Ocean',hueShift:130,accent:'#22d3ee',swatch:['#0ea5e9','#22d3ee']},
+ {id:'sunset',name:'Sunset',hueShift:-70,accent:'#fb923c',swatch:['#f43f5e','#fb923c']},
+ {id:'mint',name:'Mint',hueShift:80,accent:'#34d399',swatch:['#059669','#a3e635']}];
+function templateTheme(id){for(var i=0;i<TEMPLATE_THEMES.length;i++)
+ if(TEMPLATE_THEMES[i].id===id)return TEMPLATE_THEMES[i];return TEMPLATE_THEMES[0];}
+var TEMPLATES=[
+ {id:'talking-head',name:'Talking Head',icon:'mic',aspect:'9:16',music:false,
+  tagline:'Hook, point, proof, call to action — for advice and story videos.',
+  slots:[
+   {label:'Hook',hint:'Your strongest line, face to camera',dur:3,hue:265,transition:'crossfade'},
+   {label:'Main point',hint:'Explain the one big idea',dur:6,hue:285,transition:'crossfade'},
+   {label:'Proof / example',hint:'Show it, do not just say it',dur:5,hue:240,transition:'slide'},
+   {label:'Call to action',hint:'Follow, comment, or DM me',dur:3,hue:310,transition:'crossfade'}],
+  texts:[
+   {text:'Stop scrolling — watch this',slot:0,at:.15,dur:2.6,x:.5,y:.14,size:52,style:'bold-caption',accent:true},
+   {text:'Your name · what you do',slot:0,at:.4,dur:2.4,x:.5,y:.88,size:34,style:'pill-label'},
+   {text:'Here is the part nobody tells you',slot:1,at:.2,dur:3,x:.5,y:.14,size:44,style:'gradient'},
+   {text:'Follow for part 2',slot:3,at:.2,dur:2.6,x:.5,y:.82,size:52,style:'shadow-pop',accent:true}],
+  captions:[
+   {slot:0,text:'Stop scrolling, watch this first'},
+   {slot:1,text:'Here is the main point, in one breath'},
+   {slot:2,text:'And here is the proof it works'},
+   {slot:3,text:'Follow for part two'}]},
+ {id:'product-ad',name:'Product Ad',icon:'tag',aspect:'9:16',music:true,
+  tagline:'Hero shot to offer in 12 seconds. Built for selling on WhatsApp and TikTok.',
+  slots:[
+   {label:'Hero shot',hint:'The product, best angle, good light',dur:2.5,hue:18,preset:'vivid',transition:'zoom'},
+   {label:'Close-up detail',hint:'Texture, quality, the small thing that sells it',dur:3,hue:38,preset:'vivid',transition:'slide'},
+   {label:'In use',hint:'Hands using it — size and feel become obvious',dur:3.5,hue:150,transition:'crossfade'},
+   {label:'Offer / end card',hint:'Product again, or your shop front',dur:3,hue:265,transition:'crossfade'}],
+  texts:[
+   {text:'Your product name',slot:0,at:.15,dur:2.2,x:.5,y:.15,size:56,style:'gradient',accent:true},
+   {text:'The benefit in five words',slot:1,at:.2,dur:2.6,x:.5,y:.85,size:44,style:'bold-caption'},
+   {text:'Quality you can feel',slot:2,at:.2,dur:3,x:.5,y:.15,size:46,style:'pill-label'},
+   {text:'DM to order — we deliver',slot:3,at:.2,dur:2.7,x:.5,y:.8,size:48,style:'shadow-pop',accent:true}],
+  sticker:{shape:'burst',slot:3,at:.3,dur:2.4,x:.84,y:.18,size:104}},
+ {id:'lyrics',name:'Lyrics Video',icon:'music',aspect:'9:16',music:true,
+  tagline:'Four lines, karaoke timing, beat included. Add your song in Audio.',
+  slots:[
+   {label:'Line 1 visual',hint:'Performance clip or moody background',dur:4,hue:280,transition:'crossfade'},
+   {label:'Line 2 visual',hint:'Cut closer or change angle',dur:4,hue:320,transition:'slide'},
+   {label:'Line 3 visual',hint:'The emotional peak — best shot here',dur:4,hue:200,transition:'zoom'},
+   {label:'Line 4 visual',hint:'End on the face or the logo',dur:4,hue:160,transition:'crossfade'}],
+  texts:[
+   {text:'First line of the song',slot:0,at:.2,dur:3.6,x:.5,y:.72,size:54,style:'karaoke'},
+   {text:'Second line lands here',slot:1,at:.2,dur:3.6,x:.5,y:.72,size:54,style:'karaoke'},
+   {text:'The line everybody sings',slot:2,at:.2,dur:3.6,x:.5,y:.72,size:56,style:'karaoke',accent:true},
+   {text:'Artist name — song title',slot:3,at:.2,dur:3.6,x:.5,y:.72,size:48,style:'karaoke'}],
+  sticker:{shape:'note',slot:0,at:.3,dur:3,x:.85,y:.16,size:88}},
+ {id:'photo-story',name:'Photo Story',icon:'image',aspect:'4:5',music:true,
+  tagline:'Five photos with slow zooms and handwritten notes. Trips, events, throwbacks.',
+  slots:[
+   {label:'Opening photo',hint:'The one that makes people stop',dur:2.4,hue:200,effect:'kenburns',transition:'crossfade'},
+   {label:'Photo 2',hint:'A different angle or moment',dur:2.4,hue:160,effect:'drift',transition:'crossfade'},
+   {label:'Photo 3',hint:'People, details, close-ups',dur:2.4,hue:40,effect:'kenburns',transition:'crossfade'},
+   {label:'Photo 4',hint:'The funny or candid one',dur:2.4,hue:320,effect:'drift',transition:'crossfade'},
+   {label:'Closing photo',hint:'End on the memory you keep',dur:2.4,hue:265,effect:'kenburns',transition:'crossfade'}],
+  texts:[
+   {text:'Our story',slot:0,at:.15,dur:2.1,x:.5,y:.14,size:58,style:'serif-elegant'},
+   {text:'that day still lives here',slot:2,at:.2,dur:2.1,x:.5,y:.87,size:48,style:'handwritten',accent:true},
+   {text:'until the next one',slot:4,at:.2,dur:2.1,x:.5,y:.87,size:50,style:'handwritten'}]},
+ {id:'meme',name:'Meme / Skit',icon:'laugh',aspect:'1:1',music:true,
+  tagline:'Setup, reaction, punchline. Big text, fast cuts, square for every feed.',
+  slots:[
+   {label:'Setup',hint:'Normal moment, before it goes wrong',dur:2.5,hue:45,transition:'none'},
+   {label:'Reaction',hint:'The face. Hold it a beat too long',dur:2.5,hue:0,effect:'pulse',transition:'flash'},
+   {label:'Punchline',hint:'The payoff shot',dur:3,hue:265,transition:'crossfade'}],
+  texts:[
+   {text:'POV: the plan was simple',slot:0,at:.1,dur:2.3,x:.5,y:.13,size:50,style:'shadow-pop'},
+   {text:'…until it was not',slot:1,at:.15,dur:2.2,x:.5,y:.87,size:52,style:'shadow-pop',accent:true},
+   {text:'Tag who this reminds you of',slot:2,at:.2,dur:2.7,x:.5,y:.87,size:44,style:'bold-caption'}],
+  sticker:{shape:'smiley',slot:1,at:.2,dur:2.1,x:.85,y:.18,size:96}},
+ {id:'business-promo',name:'Business Promo',icon:'briefcase',aspect:'16:9',music:false,
+  tagline:'Shop, team, happy customer, contact card — a 13-second advert for your business.',
+  slots:[
+   {label:'Shop / front',hint:'Outside or inside, widest clean shot',dur:3,hue:210,transition:'crossfade'},
+   {label:'Team at work',hint:'Hands doing the actual work',dur:4,hue:160,transition:'slide'},
+   {label:'Happy customer',hint:'Result, smile, or finished job',dur:3,hue:35,preset:'vivid',transition:'crossfade'},
+   {label:'Logo / end card',hint:'Signboard, logo, or product line-up',dur:3,hue:265,transition:'crossfade'}],
+  texts:[
+   {text:'Your business name',slot:0,at:.2,dur:2.6,x:.5,y:.85,size:52,style:'news',accent:true},
+   {text:'What you do, done well',slot:1,at:.2,dur:3.4,x:.5,y:.14,size:48,style:'bold-caption'},
+   {text:'Customers keep coming back',slot:2,at:.2,dur:2.6,x:.5,y:.85,size:44,style:'pill-label'},
+   {text:'Your area · Call / WhatsApp your number',slot:3,at:.2,dur:2.7,x:.5,y:.82,size:42,style:'news'}]}];
+function templateById(id){for(var i=0;i<TEMPLATES.length;i++)
+ if(TEMPLATES[i].id===id)return TEMPLATES[i];return null;}
+function templateDuration(t){return t.slots.reduce(function(a,s){return a+s.dur;},0);}
+function slotStarts(slots){var out=[],acc=0;
+ slots.forEach(function(s){out.push(acc);acc+=s.dur;});return out;}
+/* Build a fresh project-shaped object from a template. Every clip is a
+   sample placeholder carrying slot:{label,hint,filled:false}; swapping
+   media in keeps the slot so progress + re-swap keep working. */
+function buildTemplate(id,opts){
+ opts=opts||{};var t=templateById(id)||TEMPLATES[0];
+ var theme=templateTheme(opts.theme),uidFn=opts.uidFn||uid;
+ var starts=slotStarts(t.slots);
+ var clips=t.slots.map(function(s){
+  return{id:uidFn(),type:'sample',name:s.label,
+   hue:((s.hue+theme.hueShift)%360+360)%360,
+   duration:s.dur,trimStart:0,trimEnd:s.dur,speed:1,
+   preset:s.preset||'none',adj:{},volume:1,
+   transition:s.transition||'crossfade',effect:s.effect||'none',
+   zoom:1,opacity:1,slot:{label:s.label,hint:s.hint,filled:false}};});
+ var texts=(t.texts||[]).map(function(tx){
+  var base={id:uidFn(),text:tx.text,start:starts[tx.slot]+(tx.at||0),
+   dur:tx.dur,x:tx.x,y:tx.y,size:tx.size,color:'#ffffff',bg:false,
+   anim:'pop',kind:'text'};
+  var styled=applyTextStyle(base,tx.style);
+  if(tx.accent){styled.color=theme.accent;styled.colorCustom=true;}
+  return styled;});
+ if(t.sticker)texts.push({id:uidFn(),text:'',shape:t.sticker.shape,
+  start:starts[t.sticker.slot]+(t.sticker.at||0),dur:t.sticker.dur,
+  x:t.sticker.x,y:t.sticker.y,size:t.sticker.size,color:theme.accent,
+  bg:false,anim:'pop',kind:'sticker'});
+ var captions=null;
+ if(t.captions&&t.captions.length){
+  captions={cues:t.captions.map(function(c){
+    var st=starts[c.slot]+.15,en=starts[c.slot]+t.slots[c.slot].dur-.15;
+    return{id:uidFn(),start:st,end:en,text:c.text,
+     words:spreadWords(c.text,st,en)};}),
+   style:'bold-caption',position:'bottom',size:44,karaoke:true,
+   background:true,show:true,maxWords:6,wordTimed:false,
+   source:'Template captions — edit or regenerate'};}
+ return{name:t.name+' — my edit',aspect:t.aspect,clips:clips,texts:texts,
+  overlays:[],audios:[],captions:captions,templateId:t.id,theme:theme.id,
+  music:!!t.music};}
+/* Placeholder slots in a project, with timeline starts + progress. */
+function templateSlots(project){
+ var out=[],acc=0;
+ ((project&&project.clips)||[]).forEach(function(c){
+  if(c.slot)out.push({id:c.id,label:c.slot.label,hint:c.slot.hint||'',
+   filled:!!c.slot.filled,start:acc,dur:clipDur(c),name:c.name});
+  acc+=clipDur(c);});
+ return out;}
+function templateProgress(project){
+ var slots=templateSlots(project);
+ var filled=slots.filter(function(s){return s.filled;}).length;
+ return{total:slots.length,filled:filled,remaining:slots.length-filled,
+  pct:slots.length?Math.round(filled/slots.length*100):100};}
+/* Swap real media into a placeholder slot. The slot's pacing survives:
+   longer video is trimmed to the slot (edge-drag can extend it back),
+   shorter media shortens the clip, photos hold for the slot length.
+   Filter/transition/effect/zoom/volume chosen by the template stay. */
+function replaceSlotClip(clip,media){
+ var slotDur=clipDur(clip);
+ var n=Object.assign({},clip,{id:media.id,type:media.type,
+  name:media.name||clip.name,
+  slot:Object.assign({},clip.slot||{label:clip.name,hint:''},{filled:true})});
+ delete n.hue;
+ if(media.type==='image'){n.duration=slotDur;n.trimStart=0;n.trimEnd=slotDur;}
+ else{var d=media.duration>0?media.duration:slotDur;
+  n.duration=d;n.trimStart=0;n.trimEnd=Math.min(d,slotDur*(clip.speed||1));}
+ return n;}
+/* Turn the current project into a reusable template: media becomes
+   labelled placeholders (pacing/text/captions kept), audio is dropped
+   (music belongs to the original edit, not the recipe). */
+var SLOT_HUES=[265,18,160,210,320,45,120,285];
+function projectToTemplate(project,name,uidFn){
+ uidFn=uidFn||uid;
+ var clone=JSON.parse(JSON.stringify(project||{}));
+ var clips=(clone.clips||[]).map(function(c,i){
+  var d=clipDur(c);
+  return{id:uidFn(),type:'sample',name:c.slot?c.slot.label:('Clip '+(i+1)),
+   hue:c.hue==null?SLOT_HUES[i%SLOT_HUES.length]:c.hue,
+   duration:d,trimStart:0,trimEnd:d,speed:1,preset:c.preset||'none',
+   adj:c.adj||{},volume:1,transition:c.transition||'crossfade',
+   effect:c.effect||'none',zoom:c.zoom||1,opacity:c.opacity==null?1:c.opacity,
+   slot:{label:c.slot?c.slot.label:('Clip '+(i+1)),
+    hint:c.slot?(c.slot.hint||''):'Swap in your video or photo',
+    filled:false}};});
+ var overlays=(clone.overlays||[]).map(function(o,i){
+  var n=Object.assign({},o,{id:uidFn(),type:'sample',
+   hue:o.hue==null?190:o.hue,duration:o.dur,trimStart:0,volume:0});
+  return n;});
+ return{id:uidFn(),name:(name||'My template').slice(0,60),
+  aspect:clone.aspect||'9:16',clips:clips,texts:clone.texts||[],
+  overlays:overlays,captions:clone.captions||null,created:Date.now()};}
+/* Fresh editable copy of a saved user template (new ids everywhere so
+   edits never touch the saved recipe). */
+function instantiateTemplate(rec,uidFn){
+ uidFn=uidFn||uid;
+ var clone=JSON.parse(JSON.stringify(rec||{}));
+ (clone.clips||[]).forEach(function(c){c.id=uidFn();
+  if(c.slot)c.slot.filled=false;});
+ (clone.overlays||[]).forEach(function(o){o.id=uidFn();});
+ (clone.texts||[]).forEach(function(t){t.id=uidFn();});
+ if(clone.captions&&clone.captions.cues)
+  clone.captions.cues.forEach(function(c){c.id=uidFn();});
+ return{name:(clone.name||'My template')+' — my edit',
+  aspect:clone.aspect||'9:16',clips:clone.clips||[],
+  texts:clone.texts||[],overlays:clone.overlays||[],audios:[],
+  captions:clone.captions||null,templateId:'mine:'+(rec&&rec.id),
+  theme:'signature',music:false};}
+
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -1396,5 +1605,11 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  defaultBg:defaultBg,normalizeBg:normalizeBg,hexToRgb:hexToRgb,
  rgbToHex:rgbToHex,chromaAlpha:chromaAlpha,despill:despill,
  applyChromaKey:applyChromaKey,maskAlpha:maskAlpha,
- applyPersonMask:applyPersonMask};
+ applyPersonMask:applyPersonMask,
+ TEMPLATE_THEMES:TEMPLATE_THEMES,templateTheme:templateTheme,
+ TEMPLATES:TEMPLATES,templateById:templateById,
+ templateDuration:templateDuration,buildTemplate:buildTemplate,
+ templateSlots:templateSlots,templateProgress:templateProgress,
+ replaceSlotClip:replaceSlotClip,projectToTemplate:projectToTemplate,
+ instantiateTemplate:instantiateTemplate};
 });

@@ -24,6 +24,14 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
   for(let i=0;i<d.length;i+=40){sum+=d[i]+d[i+1]+d[i+2];if(d[i]+d[i+1]+d[i+2]>420)bright++;}
   return{bright,avg:sum/(d.length/40)};});
  log('preview renders colour+text pixels',px.bright>20&&px.avg>60,JSON.stringify(px));
+
+ // Day 10: templates picker (desktop)
+ log('template cards = 6',await page.$$eval('#tplGrid .tplCard',n=>n.length)===6);
+ log('template themes = 4',await page.$$eval('#tplThemes [data-theme]',n=>n.length)===4);
+ log('template previews have slot bars',await page.$$eval('#tplGrid .tplPrev .tplBars i',n=>n.length)>=20);
+ await page.evaluate(()=>document.getElementById('tplGrid').scrollIntoView({block:'start'}));await sleep(400);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-templates.png')});
+ await page.evaluate(()=>{document.getElementById('tabBody').scrollTop=0;window.scrollTo(0,0);});await sleep(250);
  // split at 1.5
  await page.evaluate(()=>window.__cutlab.setPlayhead(1.5));
  await page.click('#splitBtn');await sleep(300);
@@ -751,6 +759,56 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('no overflow 360px with background panel',!overflowBg);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-bgremove-mobile.png')});
  await page.evaluate(()=>{document.querySelector('#overlayProps [data-bgmode="none"]').click();});
+
+ // Day 10: use a template, swap a slot, save + reuse own template (mobile)
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="media"]').click();
+  document.getElementById('tplGrid').scrollIntoView();});await sleep(400);
+ const overflowTpl=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with templates',!overflowTpl);
+ await page.click('#tplThemes [data-theme="ocean"]');await sleep(250);
+ log('ocean theme selected',await page.$eval('#tplThemes [data-theme="ocean"]',n=>n.classList.contains('on')));
+ const tapTpl=async sel=>{await page.evaluate(q=>document.querySelector(q).scrollIntoView({block:'center'}),sel);await sleep(400);await page.click(sel);};
+ await tapTpl('#tplGrid [data-tpl="product-ad"]');
+ await page.waitForFunction(()=>window.__cutlab.project.templateId==='product-ad'&&
+  window.__cutlab.project.clips.length===4&&window.__cutlab.project.audios.length===1&&
+  document.querySelectorAll('#slotPanel .slotRow').length===4,{timeout:15000});
+ log('product ad template loaded (4 placeholder slots)',
+  await page.evaluate(()=>window.__cutlab.templates.slots().length===4&&
+   window.__cutlab.templates.slots().every(s=>!s.filled)));
+ log('slot checklist rows = 4',await page.$$eval('#slotPanel .slotRow',n=>n.length)===4);
+ log('template beat included',await page.evaluate(()=>window.__cutlab.project.audios.length===1));
+ await page.evaluate(()=>document.querySelector('#slotPanel .slotRow [data-slot]').scrollIntoView({block:'center'}));await sleep(400);
+ const [chooser]=await Promise.all([page.waitForFileChooser({timeout:10000}),
+  page.click('#slotPanel .slotRow [data-slot]')]);
+ await chooser.accept([path.join(__dirname,'test-greenscreen.png')]);
+ await page.waitForFunction(()=>window.__cutlab.templates.slots()[0].filled,{timeout:15000});
+ log('slot replaced with photo, pacing kept',await page.evaluate(()=>
+  window.__cutlab.project.clips[0].type==='image'&&
+  Math.abs(window.__cutlab.helpers.clipDur(window.__cutlab.project.clips[0])-2.5)<.01));
+ log('slot progress shows 1 of 4',await page.$eval('#slotPanel .slotHead',n=>/1 of 4/.test(n.textContent)));
+ await page.evaluate(()=>document.getElementById('slotPanel').scrollIntoView());await sleep(350);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-templates-mobile.png')});
+ await page.$eval('#tplName',i=>i.value='My weekly ad');
+ await tapTpl('#saveTplBtn');await sleep(500);
+ log('own template saved + listed',await page.$$eval('#myTplList .myTpl',n=>n.length)===1);
+ await tapTpl('#myTplList [data-mytpl]');
+ await page.waitForFunction(()=>window.__cutlab.project.clips.length===4&&
+  window.__cutlab.templates.slots().every(s=>!s.filled)&&
+  document.querySelectorAll('#slotPanel .slotRow').length===4,{timeout:15000});
+ log('own template reused with slots reset',true);
+ await page.evaluate(()=>document.getElementById('tplGrid').scrollIntoView());await sleep(300);
+ await tapTpl('#tplGrid [data-tpl="talking-head"]');
+ await page.waitForFunction(()=>window.__cutlab.project.templateId==='talking-head'&&
+  document.querySelectorAll('#slotPanel .slotRow').length===4,{timeout:15000});
+ log('talking head ships captions + 9:16',await page.evaluate(()=>
+  window.__cutlab.project.captions.cues.length===4&&window.__cutlab.project.aspect==='9:16'));
+ const emojiTpl=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;const bad=[];
+  document.querySelectorAll('#tplGrid,#slotPanel,#myTplList,#tplThemes').forEach(root=>{
+   const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+   while(n=w.nextNode())if(EMOJI.test(n.textContent))bad.push(n.textContent.trim().slice(0,40));});
+  return bad;});
+ log('no emoji in templates UI (DOM scan)',emojiTpl.length===0,emojiTpl.join(' | '));
  await page.evaluate(()=>{window.scrollTo(0,0);document.getElementById('exportBtn').click();});await sleep(900);
  const overflow4=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with export modal',!overflow4);

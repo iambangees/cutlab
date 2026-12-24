@@ -46,6 +46,16 @@
   </nav>
   <div id="tabBody">
    <div class="tabpage on" id="tab-media">
+    <div class="propHead"><span data-icon="layout" data-icon-size="15"></span>Templates — start from a finished shape</div>
+    <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Pick one and the pacing, text and transitions are already placed. Swap your own video or photo into each labelled slot, edit the words, export. Your current project stays saved under Projects.</span></p>
+    <div class="chiprow" id="tplThemes" role="group" aria-label="Template colour theme"></div>
+    <div id="tplGrid"></div>
+    <div id="slotPanel"></div>
+    <input type="file" id="slotInput" accept="video/*,image/*" hidden>
+    <div class="propHead"><span data-icon="save" data-icon-size="15"></span>My templates</div>
+    <div class="row"><input id="tplName" placeholder="Name this template…" aria-label="Template name"><button class="ghost" id="saveTplBtn"><span data-icon="save" data-icon-size="16"></span> Save current</button></div>
+    <div id="myTplList"></div>
+    <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Saving turns your clips into empty slots (text, pacing and captions stay, music does not), so you can remake the same style of video every week.</span></p>
     <button class="big" id="addMediaBtn"><span data-icon="plus"></span> Add video / photo</button>
     <input type="file" id="mediaInput" accept="video/*,image/*" multiple hidden>
     <button class="ghost" id="sampleBtn"><span data-icon="sparkles"></span> Load sample project</button>
@@ -205,7 +215,7 @@
  </section>
 </main>
 <footer><a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees →</a>
-<span class="note">Overlay track puts a second video over the first (reaction, duet, split screen) with layouts, shapes and blend modes. Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
+<span class="note">Templates give you a finished shape — talking head, product ad, lyrics, photo story, meme, business promo — swap your media into the labelled slots and export, or save your own edit as a template. Overlay track puts a second video over the first (reaction, duet, split screen) with layouts, shapes and blend modes. Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
 
 <div id="modal" hidden><div class="sheet">
  <h3 id="modalTitle">Export</h3><div id="modalBody"></div>

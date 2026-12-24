@@ -563,4 +563,60 @@ ok('applyPersonMask scales mask to frame',(()=>{const data=new Uint8ClampedArray
 ok('applyPersonMask missing mask keeps frame',
  H.applyPersonMask(new Uint8ClampedArray(16).fill(255),2,2,null,0,0,{})===1);
 
+
+/* Day 10: templates */
+ok('six templates incl roadmap set',H.TEMPLATES.length===6&&
+ ['talking-head','product-ad','lyrics','photo-story','meme','business-promo']
+  .every(id=>H.templateById(id)));
+ok('template themes + icons depth',H.TEMPLATE_THEMES.length===4&&
+ ['layout','swap','briefcase','megaphone','tag','laugh'].every(n=>H.ICONS[n])&&
+ H.TEMPLATES.every(t=>H.ICONS[t.icon]));
+ok('every template builds valid project shape',H.TEMPLATES.every(t=>{
+ let n=0;const p=H.buildTemplate(t.id,{uidFn:()=>'u'+(++n)});
+ const ids=new Set([...p.clips,...p.texts].map(x=>x.id));
+ return p.aspect===t.aspect&&p.clips.length===t.slots.length&&
+  Math.abs(H.totalDur(p.clips)-H.templateDuration(t))<1e-9&&
+  p.clips.every(c=>c.type==='sample'&&c.slot&&!c.slot.filled&&c.slot.hint)&&
+  p.texts.every(tx=>tx.start>=0&&tx.start+tx.dur<=H.templateDuration(t)+.01)&&
+  ids.size===p.clips.length+p.texts.length&&
+  p.clips.every(c=>H.TRANSITIONS.includes(c.transition));}));
+ok('template text styles all real',H.TEMPLATES.every(t=>
+ (t.texts||[]).every(tx=>H.textStyle(tx.style))));
+ok('talking head ships editable captions',(()=>{const p=H.buildTemplate('talking-head',{});
+ return p.captions&&p.captions.cues.length===4&&
+  p.captions.cues.every(c=>c.words.length&&c.end>c.start);})());
+ok('theme shifts placeholder hues + accent',(()=>{const a=H.buildTemplate('product-ad',{});
+ const b=H.buildTemplate('product-ad',{theme:'ocean'});
+ return a.clips[0].hue!==b.clips[0].hue&&
+  b.texts.some(tx=>tx.color==='#22d3ee')&&b.theme==='ocean';})());
+ok('unknown template falls back to first',H.buildTemplate('nope',{}).templateId==='talking-head');
+ok('slot progress counts filled',(()=>{const p=H.buildTemplate('meme',{});
+ p.clips[0]=H.replaceSlotClip(p.clips[0],{id:'m1',type:'image',name:'a'});
+ const prog=H.templateProgress(p);
+ return prog.total===3&&prog.filled===1&&prog.remaining===2&&prog.pct===33;})());
+ok('replace slot: long video trimmed to slot, recipe kept',(()=>{const p=H.buildTemplate('product-ad',{});
+ const c=H.replaceSlotClip(p.clips[0],{id:'v1',type:'video',name:'hero',duration:30});
+ return c.type==='video'&&c.duration===30&&Math.abs(H.clipDur(c)-2.5)<1e-9&&
+  c.preset==='vivid'&&c.transition==='zoom'&&c.slot.filled&&c.hue===undefined;})());
+ok('replace slot: short video shortens, photo holds slot',(()=>{const p=H.buildTemplate('meme',{});
+ const v=H.replaceSlotClip(p.clips[0],{id:'v',type:'video',name:'x',duration:1.2});
+ const im=H.replaceSlotClip(p.clips[1],{id:'i',type:'image',name:'y'});
+ return Math.abs(H.clipDur(v)-1.2)<1e-9&&Math.abs(H.clipDur(im)-2.5)<1e-9;})());
+ok('projectToTemplate placeholders + drops audio',(()=>{const rec=H.projectToTemplate(
+ {name:'My edit',aspect:'9:16',clips:[{id:'a',type:'video',name:'clip',duration:9,trimStart:1,trimEnd:5,speed:1,preset:'warm',transition:'wipe'}],
+  texts:[{id:'t',text:'hi',start:0,dur:2}],overlays:[],audios:[{id:'m'}],captions:null},'Weekly ad');
+ return rec.name==='Weekly ad'&&rec.clips[0].type==='sample'&&
+  Math.abs(H.clipDur(rec.clips[0])-4)<1e-9&&rec.clips[0].preset==='warm'&&
+  !rec.audios&&rec.texts.length===1;})());
+ok('instantiateTemplate fresh ids, slots reset',(()=>{const p=H.buildTemplate('lyrics',{});
+ p.clips[0]=H.replaceSlotClip(p.clips[0],{id:'real',type:'image',name:'x'});
+ const rec=H.projectToTemplate(p,'Song');
+ const a=H.instantiateTemplate(rec),b=H.instantiateTemplate(rec);
+ return a.clips.every(c=>!c.slot.filled)&&
+  a.clips[0].id!==b.clips[0].id&&a.texts[0].id!==b.texts[0].id&&
+  a.name==='Song — my edit';})());
+ok('template durations are short-form sane',H.TEMPLATES.every(t=>{
+ const d=H.templateDuration(t);return d>=8&&d<=20;}));
+
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

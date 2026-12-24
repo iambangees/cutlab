@@ -72,6 +72,117 @@ async function loadSample(){
  await ensureMedia();playhead=0;sel={kind:'clip',id:project.clips[0].id};
  refresh();save();toast('Sample loaded — press play, then try Export','sparkles');}
 
+
+/* ---------- Day 10: templates ----------
+   Starter projects with labelled placeholder slots (helpers TEMPLATES).
+   Using one never destroys work: the current project is already
+   autosaved and stays under Projects; undo also brings it back. */
+function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,
+ ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+let tplTheme='signature',pendingSlotId=null;
+function tplPreview(t){
+ const theme=H.templateTheme(tplTheme);
+ const h0=((t.slots[0].hue+theme.hueShift)%360+360)%360;
+ const h1=((t.slots[t.slots.length-1].hue+theme.hueShift)%360+360)%360;
+ const ar=t.aspect.replace(':','/');
+ const w=t.aspect==='9:16'?74:t.aspect==='4:5'?92:t.aspect==='1:1'?104:118;
+ return '<span class="tplPrev" style="width:'+w+'px;aspect-ratio:'+ar+
+  ';background:linear-gradient(150deg,hsl('+h0+',85%,52%),hsl('+h1+',85%,34%))" aria-hidden="true">'+
+  '<span class="tplLine" style="top:12%"></span><span class="tplLine short" style="top:22%"></span>'+
+  '<span class="tplBars">'+t.slots.map(()=>'<i></i>').join('')+'</span></span>';}
+function renderTemplates(){
+ const th=$('#tplThemes');if(!th)return;
+ th.innerHTML=H.TEMPLATE_THEMES.map(t=>'<button data-theme="'+t.id+'" class="'+
+  (tplTheme===t.id?'on':'')+'" title="'+t.name+' colour theme">'+
+  '<span class="tplDot" style="background:linear-gradient(135deg,'+t.swatch[0]+','+t.swatch[1]+')"></span>'+t.name+'</button>').join('');
+ $$('#tplThemes [data-theme]').forEach(b=>b.onclick=()=>{tplTheme=b.dataset.theme;renderTemplates();});
+ $('#tplGrid').innerHTML=H.TEMPLATES.map(t=>
+  '<div class="tplCard">'+tplPreview(t)+
+  '<b>'+I(t.icon,16)+esc(t.name)+'</b><small>'+esc(t.tagline)+'</small>'+
+  '<span class="tplMeta">'+t.aspect+' · '+Math.round(H.templateDuration(t))+'s · '+
+  t.slots.length+' slots'+(t.music?' · beat included':'')+'</span>'+
+  '<button class="tplUse" data-tpl="'+t.id+'" title="Start from the '+esc(t.name)+' template">'+
+  I('layout',16)+' Use template</button></div>').join('');
+ $$('#tplGrid [data-tpl]').forEach(b=>b.onclick=()=>loadTemplate(b.dataset.tpl));}
+async function applyBuiltTemplate(built,label){
+ snapshot();
+ project=Object.assign(blankProject(built.name),built);
+ delete project.music;
+ if(built.music){const secs=Math.ceil(H.totalDur(project.clips));
+  const aid=H.uid();await blobSet(aid,await makeBeatBlob(secs));
+  project.audios=[{id:aid,name:'Generated beat',start:0,dur:secs,duration:secs,volume:.75,fadeIn:.2,fadeOut:1}];}
+ await ensureMedia();playhead=0;
+ sel={kind:'clip',id:project.clips[0]&&project.clips[0].id};
+ refresh();save();
+ const prog=H.templateProgress(project);
+ toast(label+' ready — swap your media into '+prog.total+' slots below','layout');
+ const panel=$('#slotPanel');if(panel)panel.scrollIntoView({block:'nearest',behavior:'smooth'});}
+async function loadTemplate(id){
+ const built=H.buildTemplate(id,{theme:tplTheme});
+ await applyBuiltTemplate(built,(H.templateById(id)||{}).name||'Template');}
+async function renderMyTemplates(){
+ const box=$('#myTplList');if(!box)return;
+ const list=(await kvGet('myTemplates'))||[];
+ box.innerHTML=list.map(r=>'<div class="myTpl">'+I('layout',17)+
+  '<span class="slotInfo"><b></b><small>'+esc(r.aspect||'9:16')+' · '+
+  (r.clips?r.clips.length:0)+' slots · saved '+
+  new Date(r.created||Date.now()).toLocaleDateString()+'</small></span>'+
+  '<button data-mytpl="'+r.id+'" title="Start from this template">'+I('layout',15)+' Use</button>'+
+  '<button data-mydel="'+r.id+'" title="Delete this template" aria-label="Delete template">'+I('trash',15)+'</button></div>').join('');
+ $$('#myTplList .myTpl b').forEach((b,i)=>b.textContent=list[i].name);
+ $$('#myTplList [data-mytpl]').forEach(b=>b.onclick=async()=>{
+  const rec=((await kvGet('myTemplates'))||[]).find(r=>r.id===b.dataset.mytpl);
+  if(rec)await applyBuiltTemplate(H.instantiateTemplate(rec),rec.name);});
+ $$('#myTplList [data-mydel]').forEach(b=>b.onclick=async()=>{
+  const l=((await kvGet('myTemplates'))||[]).filter(r=>r.id!==b.dataset.mydel);
+  await kvSet('myTemplates',l);renderMyTemplates();toast('Template deleted','trash');});}
+$('#saveTplBtn').onclick=async()=>{
+ if(!project.clips.length)return toast('Add some clips first, then save the shape as a template','info');
+ const name=$('#tplName').value.trim()||project.name.replace(/ — my edit$/,'');
+ const rec=H.projectToTemplate(project,name);
+ const list=((await kvGet('myTemplates'))||[]).filter(r=>r.name!==rec.name);
+ list.unshift(rec);await kvSet('myTemplates',list.slice(0,20));
+ $('#tplName').value='';renderMyTemplates();
+ toast('Saved "'+rec.name+'" — find it under My templates','save');};
+function openSlotPicker(id){pendingSlotId=id;$('#slotInput').click();}
+$('#slotInput').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';
+ const idx=project.clips.findIndex(c=>c.id===pendingSlotId);
+ if(!f||idx<0)return;
+ const clip=project.clips[idx],slotDur=H.clipDur(clip);
+ snapshot();const id=H.uid();await blobSet(id,f);
+ const isVideo=f.type.startsWith('video');let duration=slotDur;
+ if(isVideo){const url=URL.createObjectURL(f);const v=document.createElement('video');
+  v.src=url;v.preload='metadata';
+  await new Promise(r=>{v.onloadedmetadata=r;v.onerror=r;});
+  duration=v.duration||slotDur;URL.revokeObjectURL(url);}
+ project.clips[idx]=H.replaceSlotClip(clip,
+  {id,type:isVideo?'video':'image',name:f.name.replace(/\.[^.]+$/,''),duration});
+ await ensureMedia();sel={kind:'clip',id};refresh();save();
+ const prog=H.templateProgress(project);
+ if(prog.remaining===0)toast('All slots filled — edit the words, then Export','checkCircle');
+ else toast((clip.slot?clip.slot.label:'Slot')+' filled'+
+  (isVideo&&duration>slotDur+.05?' (trimmed to the slot — drag its edge to extend)':
+   isVideo&&duration<slotDur-.05?' (shorter than the slot, clip shortened)':'')+
+  ' · '+prog.remaining+' to go','swap');};
+function renderSlotPanel(){
+ const box=$('#slotPanel');if(!box||!project)return;
+ const slots=H.templateSlots(project);
+ if(!slots.length){box.innerHTML='';return;}
+ const prog=H.templateProgress(project);
+ box.innerHTML='<div class="slotCard"><div class="slotHead">'+I('swap',17)+
+  '<b>Template slots</b><span class="mini">'+prog.filled+' of '+prog.total+' filled</span></div>'+
+  '<div class="slotBar" role="progressbar" aria-valuenow="'+prog.pct+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+prog.pct+'%"></i></div>'+
+  slots.map((sl,i)=>'<div class="slotRow'+(sl.filled?' done':'')+'">'+
+   '<span class="slotNum">'+(sl.filled?I('check',14):(i+1))+'</span>'+
+   '<span class="slotInfo"><b></b><small>'+esc(sl.hint)+' · '+H.fmtTime(sl.dur)+
+   (sl.filled?' · now: '+esc(sl.name):'')+'</small></span>'+
+   '<button data-slot="'+sl.id+'" title="'+(sl.filled?'Swap different media into ':'Add your media to ')+esc(sl.label)+'">'+
+   I('swap',15)+(sl.filled?' Swap':' Replace')+'</button></div>').join('')+
+  '<p class="note">'+I('info',14)+'<span>Longer video is trimmed to the slot length so the pacing holds — drag the clip edge on the timeline to extend it. Words are editable in the Text tab.</span></p></div>';
+ $$('#slotPanel .slotInfo b').forEach((b,i)=>b.textContent=slots[i].label);
+ $$('#slotPanel [data-slot]').forEach(b=>b.onclick=()=>openSlotPicker(b.dataset.slot));}
+
 /* ---------- media elements ---------- */
 async function ensureMedia(){
  const items=[...project.clips.filter(c=>c.type!=='sample'),...overlays().filter(c=>c.type!=='sample'),...project.audios];
@@ -97,8 +208,12 @@ function drawSample(c,t,w,h,noLabel,g){g=g||ctx;const hue=(c.hue+t*22)%360;
  g.fillStyle='rgba(255,255,255,.18)';
  for(let i=0;i<5;i++){const x=((i*197+t*60*(i+1))%(w+160))-80,y=(i*131+t*35)%h;
   g.beginPath();g.arc(x,y,34+i*13,0,7);g.fill();}
- g.fillStyle='rgba(255,255,255,.92)';g.font='800 '+Math.round(w*.11)+'px system-ui';g.textAlign='center';
- if(!noLabel)g.fillText('CutLab',w/2,h*.52);}
+ g.fillStyle='rgba(255,255,255,.92)';g.textAlign='center';
+ if(!noLabel){const label=(c.slot&&!c.slot.filled)?c.slot.label:'CutLab';
+  g.font='800 '+Math.round(w*(label.length>12?.075:.11))+'px system-ui';
+  g.fillText(label,w/2,h*.52,w*.86);
+  if(c.slot&&!c.slot.filled){g.font='600 '+Math.round(w*.045)+'px system-ui';
+   g.fillStyle='rgba(255,255,255,.75)';g.fillText('tap Replace in Media to swap yours in',w/2,h*.58,w*.86);}}}
 
 /* ---------- Day 9: background removal + chroma key ----------
    item.bg = {mode:'none'|'person'|'chroma', replace, ...} (helpers
@@ -443,7 +558,7 @@ function renderTimeline(){
   const i=document.createElement('i');i.style.left=(s*pxPerSec)+'px';ruler.appendChild(i);}
  const main=$('#trackMain');main.querySelectorAll('.tclip').forEach(n=>n.remove());
  let acc=0;project.clips.forEach(c=>{const d=H.clipDur(c);
-  const n=el('<div class="tclip'+(sel.id===c.id?' sel':'')+'"><div class="thumb"></div><span class="cap"></span><span class="dur">'+H.fmtTime(d)+'</span><div class="handle l"></div><div class="handle r"></div></div>');
+  const n=el('<div class="tclip'+(sel.id===c.id?' sel':'')+(c.slot&&!c.slot.filled?' slotEmpty':'')+'"><div class="thumb"></div><span class="cap"></span><span class="dur">'+H.fmtTime(d)+'</span><div class="handle l"></div><div class="handle r"></div></div>');
   n.style.left=(acc*pxPerSec)+'px';n.style.width=Math.max(28,d*pxPerSec-3)+'px';n.dataset.id=c.id;
   n.querySelector('.cap').textContent=c.name;
   const m=mediaEls[c.id];
@@ -1146,6 +1261,10 @@ function renderProps(){
  /* clip props */
  const EFFECT_NAMES=[['none','None'],['kenburns','Ken Burns zoom'],['shake','Shake'],['pulse','Pulse'],['drift','Drift pan']];
  $('#clipProps').innerHTML=c?
+  (c.slot?'<div class="slotBanner"><b>'+I('swap',16)+esc(c.slot.label)+
+   (c.slot.filled?' — filled':' — placeholder slot')+'</b><small>'+esc(c.slot.hint||'')+
+   '</small><button class="big" id="cpReplace">'+I('swap',17)+
+   (c.slot.filled?' Swap different media':' Replace with my video / photo')+'</button></div>':'')+
   '<div class="propHead">'+I('gauge',15)+'Speed</div><div class="chiprow">'+[0.5,1,1.5,2].map(s=>'<button data-speed="'+s+'" class="'+(c.speed===s?'on':'')+'">'+s+'×'+(s===0.5?' slow-mo':'')+'</button>').join('')+'</div>'+
   '<div class="propHead">'+I('transition',15)+'Transition to next</div><div class="chiprow">'+H.TRANSITIONS.map(t=>'<button data-tr="'+t+'" class="'+(c.transition===t?'on':'')+'">'+t+'</button>').join('')+'</div>'+
   '<div class="propHead">'+I('wand',15)+'Clip effect</div><div class="chiprow">'+EFFECT_NAMES.map(([k,n])=>'<button data-fx="'+k+'" class="'+((c.effect||'none')===k?'on':'')+'">'+n+'</button>').join('')+'</div>'+
@@ -1161,7 +1280,8 @@ function renderProps(){
   $('#cpZoom').oninput=e=>{c.zoom=parseFloat(e.target.value);render(playhead);save();};
   $('#cpOp').oninput=e=>{c.opacity=parseFloat(e.target.value);render(playhead);save();};
   $('#cpVol').oninput=e=>{c.volume=parseFloat(e.target.value);save();};
-  bindBgPanel($('#clipProps'),c,'clip');}
+  bindBgPanel($('#clipProps'),c,'clip');
+  const rp=$('#cpReplace');if(rp)rp.onclick=()=>openSlotPicker(c.id);}
  /* text props */
  const tx=project.texts.find(x=>x.id===sel.id);
  const txEff=tx?H.kfSample(tx,H.clamp(playhead-tx.start,0,tx.dur)):null;
@@ -1229,6 +1349,7 @@ function renderProps(){
   $('#apFi').oninput=e=>{au.fadeIn=+e.target.value;save();};
   $('#apFo').oninput=e=>{au.fadeOut=+e.target.value;save();};
   $('#apDur').oninput=e=>{au.dur=+e.target.value;renderTimeline();save();};}
+ renderSlotPanel();
  renderCaptionPanel();
  renderTranscriptPanel();
  renderSilencePanel();
@@ -2649,6 +2770,7 @@ document.addEventListener('keydown',e=>{
  if(saved&&saved.clips&&saved.clips.length){project=saved;await ensureMedia();
   sel={kind:'clip',id:project.clips[0].id};refresh();}
  else await loadSample();
+ renderTemplates();renderMyTemplates();
  if('serviceWorker' in navigator)navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update().catch(function () {}); }).catch(()=>{});
  window.__cutlab={get project(){return project;},render,total,loadSample,
   setPlayhead:t=>{playhead=t;render(t);},get playhead(){return playhead;},
@@ -2661,6 +2783,7 @@ document.addEventListener('keydown',e=>{
   overlays:{list:overlays,renderProps:renderOverlayProps},
   keyframes:{ui:kfUI,panel:kfPanelHtml},
  background:{seg:()=>seg,panel:bgPanelHtml,loadSegmenter,segmentItem,bgOf},
+  templates:{load:loadTemplate,render:renderTemplates,slots:()=>H.templateSlots(project)},
   transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
    render:renderTranscriptPanel,words:transcriptWords}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);

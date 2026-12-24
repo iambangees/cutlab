@@ -330,3 +330,46 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .bgGradient{min-height:52px;border-radius:12px;border:2px solid rgba(255,255,255,.18);padding:6px;align-items:flex-end;justify-content:flex-start}
 .bgGradient span{font-size:10.5px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.7)}
 .bgGradient.on{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.25)}
+
+/* Day 10: templates */
+#tplThemes button .tplDot{width:16px;height:16px;border-radius:50%;flex:none;border:2px solid rgba(255,255,255,.35)}
+#tplGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.tplCard{display:flex;flex-direction:column;gap:7px;background:linear-gradient(165deg,#1a1730,#14141f 60%);border:1px solid var(--line);border-radius:15px;padding:10px;min-width:0;transition:border-color .15s,transform .1s}
+.tplCard:hover{border-color:var(--accent);transform:translateY(-1px)}
+.tplPrev{position:relative;border-radius:10px;overflow:hidden;margin:0 auto;width:100%;max-width:118px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.tplPrev .tplBars{position:absolute;left:8%;right:8%;bottom:7%;display:flex;gap:3px}
+.tplPrev .tplBars i{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.85)}
+.tplPrev .tplLine{position:absolute;left:14%;right:14%;height:7px;border-radius:4px;background:rgba(255,255,255,.92)}
+.tplPrev .tplLine.short{left:26%;right:26%;height:5px;opacity:.75}
+.tplCard b{font-size:14px;letter-spacing:-.01em;display:flex;align-items:center;gap:6px}
+.tplCard b .ic{color:var(--accent2)}
+.tplCard small{color:var(--muted);font-size:11.5px;line-height:1.45;flex:1}
+.tplMeta{font-size:10.5px;color:var(--faint);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.tplCard .tplUse{width:100%;min-height:40px;font-weight:700}
+#slotPanel:empty{display:none}
+.slotCard{display:flex;flex-direction:column;gap:8px;background:linear-gradient(165deg,#1a1730,#14141f 60%);border:1px solid var(--line);border-radius:15px;padding:12px}
+.slotCard .slotHead{display:flex;align-items:center;gap:8px}
+.slotCard .slotHead b{flex:1;font-size:14px}
+.slotBar{height:8px;border-radius:5px;background:#0d0d16;border:1px solid var(--lineSoft);overflow:hidden}
+.slotBar i{display:block;height:100%;background:var(--grad);border-radius:5px;transition:width .3s ease}
+.slotRow{display:flex;align-items:center;gap:9px;background:#171726;border:1px solid var(--lineSoft);border-radius:11px;padding:8px 10px;min-height:48px}
+.slotRow .slotNum{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:800}
+.slotRow.done .slotNum{background:linear-gradient(135deg,#059669,#34d399);color:#fff;border-color:transparent}
+.slotRow .slotInfo{flex:1;min-width:0}
+.slotRow .slotInfo b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slotRow .slotInfo small{color:var(--muted);font-size:11px;line-height:1.35;display:block}
+.slotRow button{flex:none;min-height:40px;padding:8px 11px;font-weight:700}
+#myTplList{display:flex;flex-direction:column;gap:7px}
+#myTplList:empty{display:none}
+.myTpl{display:flex;align-items:center;gap:9px;background:#171726;border:1px solid var(--lineSoft);border-radius:11px;padding:8px 10px}
+.myTpl .slotInfo{flex:1;min-width:0}
+.myTpl b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.myTpl small{color:var(--muted);font-size:11px}
+.myTpl button{flex:none;min-height:40px}
+.slotBanner{display:flex;flex-direction:column;gap:8px;background:linear-gradient(165deg,#26204a,#171726);border:1px dashed var(--accent);border-radius:13px;padding:11px}
+.slotBanner b{font-size:13.5px;display:flex;align-items:center;gap:7px}
+.slotBanner small{color:var(--muted);font-size:12px;line-height:1.45}
+@media (prefers-reduced-motion:reduce){.tplCard,.slotBar i{transition:none}}
+.tclip.slotEmpty{outline:2px dashed rgba(255,255,255,.65);outline-offset:-5px}
+
+.tplPrevIcon{position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.92)}
