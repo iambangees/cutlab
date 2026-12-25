@@ -229,6 +229,22 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   templates scan, 360px no overflow, real export still green).
 - **Day 11 — Audio polish.** Auto-duck music under voice, loudness normalise, noise gate,
   voice EQ presets, sound-effect mini-library (generated whoosh/pop/click via WebAudio).
+  ✅ **Done 2026-12-25.** Audio tab: auto-duck analyses clip voice (RMS speech ranges,
+  caption-line fallback labelled as such), Light/Balanced/Strong dip + dip/come-back
+  speed sliders, duck-lane canvas (pink voice blocks, amber music level), SFX never
+  ducked, sample project demos it under its caption lines. Voice polish per track:
+  7 EQ presets (Original/Voice clear/Warm/Bright/Phone fix/Deep/Clean room — biquad
+  chain baked into fast export, preview/realtime play original tone, labelled),
+  noise gate with analysed 50ms envelope + threshold slider (soft knee, heard in
+  preview and both exports), loudness normalise to Social −14/Balanced −16/Gentle
+  −19 dB gated-RMS with peak protection and before/after label. 12 generated sound
+  effects (whoosh/swipe/pop/click/ding/success/riser/boom/shutter/sparkle/error/
+  drum) synthesised on-device — tap to hear, plus to drop at the playhead as a
+  normal audio clip. Duck/normalise/gate ride one sampled gain curve in the fast
+  mix and element volume in preview/realtime. Verified: 273/273 unit + 176/176
+  browser (duck map from captions, strong preset, EQ/gate/normalise on target,
+  SFX added at playhead + real WAV render, no-emoji audio scan, 360px no overflow,
+  real export still green).
 - **Day 12 — Colour.** LUT (.cube) import + 8 built-in looks, HSL sliders, histogram,
   auto-enhance (histogram stretch), match-colour between clips (mean/std transfer).
 - **Day 13 — Speed ramp + reverse + freeze.** Curve-based speed (slow-mo sections), reverse

@@ -141,7 +141,16 @@ var ICONS={
  briefcase:'<rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M9 7.5V6a3 3 0 0 1 3-3h0a3 3 0 0 1 3 3v1.5M3 12.8h18"/>',
  megaphone:'<path d="m4 11 13-5.5v13L4 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.6"/><path d="M19.8 9.5a4.6 4.6 0 0 1 0 5"/>',
  tag:'<path d="M3.5 12.5v-8a1 1 0 0 1 1-1h8L21 12l-8.5 8.5Z"/><circle cx="8" cy="8" r="1.6"/>',
- laugh:'<circle cx="12" cy="12" r="9"/><path d="M7.5 10.2c.8-.9 2-.9 2.8 0M13.7 10.2c.8-.9 2-.9 2.8 0"/><path d="M6.8 13.8a6.6 6.6 0 0 0 10.4 0Z"/>'
+ laugh:'<circle cx="12" cy="12" r="9"/><path d="M7.5 10.2c.8-.9 2-.9 2.8 0M13.7 10.2c.8-.9 2-.9 2.8 0"/><path d="M6.8 13.8a6.6 6.6 0 0 0 10.4 0Z"/>',
+ duck:'<path d="M3 6.5h18" stroke-width="2.2"/><path d="M3 12h5l2.2 4.5h3.6L16 12h5" stroke-width="2.2"/><path d="M3 20.5h18" opacity=".45"/>',
+ eq:'<path d="M6 4v16M12 4v16M18 4v16" opacity=".45"/><circle cx="6" cy="9" r="2.2" fill="currentColor" stroke="none"/><circle cx="12" cy="15" r="2.2" fill="currentColor" stroke="none"/><circle cx="18" cy="7" r="2.2" fill="currentColor" stroke="none"/>',
+ bell:'<path d="M6 16.5v-5a6 6 0 0 1 12 0v5l1.6 3H4.4Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
+ pop:'<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+ cursor:'<path d="M6 3.5 18.5 12l-6.8 1.4L9 20Z"/><path d="m12.5 13.5 4 6"/>',
+ riser:'<path d="M4 19.5C8 19.5 12 15 15.5 8"/><path d="M15.8 3.8v5h-5"/><path d="M4 21h16" opacity=".45"/>',
+ boom:'<path d="m12 3 1.8 5.2L19 6.5l-3.4 4.2 5 .8-4.9 2 3 4.1-5.3-1.1L12 21.5l-1.4-5-5.3 1.1 3-4.1-4.9-2 5-.8L5 6.5l5.2 1.7Z"/>',
+ swipe:'<path d="M4 7.5h13M4 12h16M4 16.5h10"/><path d="m16.5 4.5 3.5 3-3.5 3"/>',
+ gate:'<path d="M4 20V9M9.5 20V5M15 20v-8M20.5 20V7" stroke-width="2.2"/><path d="M2.5 13.5h19" stroke-dasharray="2.4 2.6"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -1559,6 +1568,169 @@ function instantiateTemplate(rec,uidFn){
   theme:'signature',music:false};}
 
 
+/* ================= DAY 11: AUDIO POLISH =================
+   Auto-duck (music dips under voice), loudness normalise, noise gate,
+   voice EQ presets, generated sound effects. Pure maths here; the app
+   wires it into preview volume + both export engines. Honest ceiling:
+   EQ is a biquad chain, so it is heard in fast export; preview and
+   realtime export play the original tone (element volume cannot EQ). */
+var DUCK_PRESETS=[
+ {id:'light',name:'Light',level:.62,desc:'Music steps back a little'},
+ {id:'balanced',name:'Balanced',level:.36,desc:'Voice clearly on top'},
+ {id:'strong',name:'Strong',level:.17,desc:'Music becomes a bed'}];
+function duckPreset(id){for(var i=0;i<DUCK_PRESETS.length;i++)if(DUCK_PRESETS[i].id===id)return DUCK_PRESETS[i];return DUCK_PRESETS[1];}
+function defaultAudioFx(){return{duck:{on:false,preset:'balanced',attack:.18,release:.45,segments:[],source:''}};}
+function normalizeAudioFx(fx){
+ var d=defaultAudioFx();if(!fx||typeof fx!=='object')return d;
+ var dk=(fx.duck&&typeof fx.duck==='object')?fx.duck:{};
+ d.duck.on=!!dk.on;d.duck.preset=duckPreset(dk.preset).id;
+ d.duck.attack=clamp(dk.attack==null?.18:+dk.attack,.02,1);
+ d.duck.release=clamp(dk.release==null?.45:+dk.release,.05,2);
+ d.duck.source=typeof dk.source==='string'?dk.source:'';
+ d.duck.segments=mergeSegments((Array.isArray(dk.segments)?dk.segments:[])
+  .filter(function(g){return g&&isFinite(g.start)&&isFinite(g.end)&&g.end>g.start;})
+  .map(function(g){return{start:Math.max(0,+g.start),end:+g.end};}),.25);
+ return d;}
+function mergeSegments(segs,gap){
+ gap=gap==null?.25:gap;
+ var sorted=(segs||[]).filter(function(g){return g&&g.end>g.start;})
+  .map(function(g){return{start:g.start,end:g.end};})
+  .sort(function(a,b){return a.start-b.start;});
+ var out=[];
+ sorted.forEach(function(g){var last=out[out.length-1];
+  if(last&&g.start<=last.end+gap)last.end=Math.max(last.end,g.end);
+  else out.push(g);});
+ return out;}
+function voiceSegmentsFromCues(cues,pad){
+ pad=pad==null?.08:pad;
+ return mergeSegments((cues||[]).map(function(c){
+  return{start:Math.max(0,c.start-pad),end:c.end+pad};}),.35);}
+/* Speech ranges from mono samples: 50ms RMS windows above a threshold,
+   short gaps bridged, blips dropped. Times are source times. */
+function voiceSegmentsFromSamples(samples,sampleRate,opts){
+ opts=opts||{};var thr=opts.thresholdDb==null?-38:opts.thresholdDb;
+ var win=Math.max(1,Math.round(sampleRate*.05)),segs=[],cur=null;
+ for(var i=0;i<samples.length;i+=win){
+  var sum=0,n=Math.min(win,samples.length-i);
+  for(var j=0;j<n;j++)sum+=samples[i+j]*samples[i+j];
+  var db=rmsDb(Math.sqrt(sum/Math.max(1,n))),t=i/sampleRate;
+  if(db>thr){if(!cur)cur={start:t,end:t+.05};else cur.end=t+.05;}
+  else if(cur){segs.push(cur);cur=null;}}
+ if(cur)segs.push(cur);
+ return mergeSegments(segs,.35).filter(function(g){return g.end-g.start>=.18;});}
+function smooth01(x){x=clamp(x,0,1);return x*x*(3-2*x);}
+/* Music gain at timeline time t: 1 outside voice, preset level inside,
+   smooth attack before the voice starts and release after it ends. */
+function duckGainAt(segments,t,opts){
+ opts=opts||{};var level=opts.level==null?.36:opts.level;
+ var attack=opts.attack==null?.18:opts.attack,release=opts.release==null?.45:opts.release;
+ var g=1;
+ (segments||[]).forEach(function(seg){
+  var local=1;
+  if(t>=seg.start-attack&&t<seg.start)
+   local=1-(1-level)*smooth01((t-(seg.start-attack))/Math.max(attack,.001));
+  else if(t>=seg.start&&t<=seg.end)local=level;
+  else if(t>seg.end&&t<=seg.end+release)
+   local=level+(1-level)*smooth01((t-seg.end)/Math.max(release,.001));
+  if(local<g)g=local;});
+ return clamp(g,0,1);}
+/* Loudness stats with gated RMS: silent windows do not drag the level
+   down, so a quiet voice with long pauses still normalises sensibly.
+   This is an RMS approximation, not broadcast LUFS — labelled as such. */
+function audioStats(samples,sampleRate){
+ var peak=0;for(var i=0;i<samples.length;i++){var a=Math.abs(samples[i]);if(a>peak)peak=a;}
+ var win=Math.max(1,Math.round((sampleRate||16000)*.05)),levels=[];
+ for(var k=0;k<samples.length;k+=win){
+  var sum=0,n=Math.min(win,samples.length-k);
+  for(var j=0;j<n;j++)sum+=samples[k+j]*samples[k+j];
+  levels.push(rmsDb(Math.sqrt(sum/Math.max(1,n))));}
+ var peakDb=rmsDb(peak),gate=Math.max(-55,peakDb-38);
+ var active=levels.filter(function(db){return db>gate;});
+ var use=active.length?active:levels;
+ var meanSq=use.reduce(function(acc,db){var r=Math.pow(10,db/20);return acc+r*r;},0)/Math.max(1,use.length);
+ return{peak:peak,peakDb:peakDb,rmsDb:rmsDb(Math.sqrt(meanSq)),
+  activeWindows:active.length,windows:levels.length};}
+/* Gain to reach target RMS, capped so peaks stay under -0.2 dBFS and
+   the boost never exceeds +12 dB (noise would come up with it). */
+function normalizeGain(stats,targetDb){
+ if(!stats||!isFinite(stats.rmsDb)||stats.peak<=0)return 1;
+ var want=Math.pow(10,((targetDb==null?-16:targetDb)-stats.rmsDb)/20);
+ var peakCap=.98/Math.max(stats.peak,.0001);
+ return clamp(Math.min(want,peakCap),.2,4);}
+var LOUDNESS_TARGETS=[
+ {id:'social',name:'Social',db:-14,desc:'Loud like TikTok / Reels'},
+ {id:'balanced',name:'Balanced',db:-16,desc:'Safe everywhere'},
+ {id:'gentle',name:'Gentle',db:-19,desc:'Keeps dynamics'}];
+function loudnessTarget(id){for(var i=0;i<LOUDNESS_TARGETS.length;i++)if(LOUDNESS_TARGETS[i].id===id)return LOUDNESS_TARGETS[i];return LOUDNESS_TARGETS[1];}
+var EQ_PRESETS=[
+ {id:'none',name:'Original',desc:'No tone change',filters:[]},
+ {id:'voice-clear',name:'Voice clear',desc:'Cuts rumble, lifts presence',
+  filters:[{type:'highpass',freq:85,q:.7},{type:'peaking',freq:320,gain:-3,q:1},
+   {type:'peaking',freq:3200,gain:4,q:.9},{type:'highshelf',freq:8000,gain:2}]},
+ {id:'warm',name:'Warm',desc:'Fuller, softer top',
+  filters:[{type:'highpass',freq:60,q:.7},{type:'lowshelf',freq:220,gain:4},
+   {type:'peaking',freq:3500,gain:-2,q:1}]},
+ {id:'bright',name:'Bright',desc:'Crisp and forward',
+  filters:[{type:'highpass',freq:90,q:.7},{type:'peaking',freq:2500,gain:3,q:.8},
+   {type:'highshelf',freq:9000,gain:4}]},
+ {id:'phone-fix',name:'Phone fix',desc:'Tames thin phone audio',
+  filters:[{type:'highpass',freq:140,q:.7},{type:'peaking',freq:500,gain:3,q:1},
+   {type:'peaking',freq:1800,gain:2,q:.9},{type:'lowpass',freq:9500,q:.7}]},
+ {id:'deep',name:'Deep',desc:'Bigger low end',
+  filters:[{type:'highpass',freq:45,q:.7},{type:'lowshelf',freq:130,gain:6},
+   {type:'peaking',freq:400,gain:-2,q:1}]},
+ {id:'clean-room',name:'Clean room',desc:'Less room boom and hiss',
+  filters:[{type:'highpass',freq:110,q:.7},{type:'peaking',freq:260,gain:-4,q:1.1},
+   {type:'peaking',freq:3000,gain:2.5,q:.9},{type:'highshelf',freq:10000,gain:-3}]}];
+function eqPreset(id){for(var i=0;i<EQ_PRESETS.length;i++)if(EQ_PRESETS[i].id===id)return EQ_PRESETS[i];return EQ_PRESETS[0];}
+/* Noise-gate envelope: RMS dB per 50ms window, stored on the item so
+   preview volume and export gain use the exact same curve. */
+function gateEnvelope(samples,sampleRate){
+ var win=Math.max(1,Math.round(sampleRate*.05)),levels=[];
+ for(var i=0;i<samples.length;i+=win){
+  var sum=0,n=Math.min(win,samples.length-i);
+  for(var j=0;j<n;j++)sum+=samples[i+j]*samples[i+j];
+  levels.push(Math.round(rmsDb(Math.sqrt(sum/Math.max(1,n)))*10)/10);}
+ return{window:.05,levels:levels};}
+function gateGainAt(env,t,thresholdDb,floor){
+ if(!env||!env.levels||!env.levels.length)return 1;
+ var thr=thresholdDb==null?-42:thresholdDb,fl=floor==null?.06:floor;
+ var pos=clamp(t/env.window,0,env.levels.length-1);
+ var i=Math.floor(pos),frac=pos-i;
+ var db=env.levels[i]+((env.levels[Math.min(i+1,env.levels.length-1)]-env.levels[i])*frac);
+ /* 8 dB soft knee so the gate breathes instead of chattering */
+ return fl+(1-fl)*smooth01((db-(thr-4))/8);}
+function defaultItemFx(){return{eq:'none',gateOn:false,gateDb:-42,gateEnv:null,
+ normGain:1,normLabel:'',loudness:'balanced'};}
+function normalizeItemFx(item){
+ var d=defaultItemFx(),fx=(item&&item.fx&&typeof item.fx==='object')?item.fx:{};
+ d.eq=eqPreset(fx.eq).id;d.gateOn=!!fx.gateOn;
+ d.gateDb=clamp(fx.gateDb==null?-42:+fx.gateDb,-60,-20);
+ d.gateEnv=(fx.gateEnv&&Array.isArray(fx.gateEnv.levels))?fx.gateEnv:null;
+ d.normGain=clamp(fx.normGain==null?1:+fx.normGain,.2,4);
+ d.normLabel=typeof fx.normLabel==='string'?fx.normLabel:'';
+ d.loudness=loudnessTarget(fx.loudness).id;
+ return d;}
+function itemFxActive(item){var fx=normalizeItemFx(item);
+ return fx.eq!=='none'||fx.gateOn||Math.abs(fx.normGain-1)>.01;}
+/* Generated sound effects: synthesised on-device, no downloads, no
+   copyright. dur is the rendered length in seconds. */
+var SFX=[
+ {id:'whoosh',name:'Whoosh',icon:'wind',dur:.7,desc:'Transition sweep'},
+ {id:'swipe',name:'Swipe',icon:'swipe',dur:.35,desc:'Quick page turn'},
+ {id:'pop',name:'Pop',icon:'pop',dur:.25,desc:'Text or sticker pop'},
+ {id:'click',name:'Click',icon:'cursor',dur:.15,desc:'Tap / button'},
+ {id:'ding',name:'Ding',icon:'bell',dur:.9,desc:'Notification bell'},
+ {id:'chime',name:'Success',icon:'checkCircle',dur:1.1,desc:'Two-note win'},
+ {id:'riser',name:'Riser',icon:'riser',dur:1.4,desc:'Builds tension'},
+ {id:'boom',name:'Boom',icon:'boom',dur:1.2,desc:'Deep impact'},
+ {id:'shutter',name:'Shutter',icon:'camera',dur:.3,desc:'Photo snap'},
+ {id:'sparkle',name:'Sparkle',icon:'sparkles',dur:.9,desc:'Magic shimmer'},
+ {id:'buzz',name:'Error',icon:'alert',dur:.5,desc:'Wrong answer'},
+ {id:'drum',name:'Drum hit',icon:'audioLines',dur:.6,desc:'Punchy kick'}];
+function sfxById(id){for(var i=0;i<SFX.length;i++)if(SFX[i].id===id)return SFX[i];return null;}
+
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -1611,5 +1783,15 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  templateDuration:templateDuration,buildTemplate:buildTemplate,
  templateSlots:templateSlots,templateProgress:templateProgress,
  replaceSlotClip:replaceSlotClip,projectToTemplate:projectToTemplate,
- instantiateTemplate:instantiateTemplate};
+ instantiateTemplate:instantiateTemplate,
+ DUCK_PRESETS:DUCK_PRESETS,duckPreset:duckPreset,defaultAudioFx:defaultAudioFx,
+ normalizeAudioFx:normalizeAudioFx,mergeSegments:mergeSegments,
+ voiceSegmentsFromCues:voiceSegmentsFromCues,
+ voiceSegmentsFromSamples:voiceSegmentsFromSamples,duckGainAt:duckGainAt,
+ audioStats:audioStats,normalizeGain:normalizeGain,
+ LOUDNESS_TARGETS:LOUDNESS_TARGETS,loudnessTarget:loudnessTarget,
+ EQ_PRESETS:EQ_PRESETS,eqPreset:eqPreset,gateEnvelope:gateEnvelope,
+ gateGainAt:gateGainAt,defaultItemFx:defaultItemFx,
+ normalizeItemFx:normalizeItemFx,itemFxActive:itemFxActive,
+ SFX:SFX,sfxById:sfxById};
 });

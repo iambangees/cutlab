@@ -619,4 +619,63 @@ ok('template durations are short-form sane',H.TEMPLATES.every(t=>{
  const d=H.templateDuration(t);return d>=8&&d<=20;}));
 
 
+
+/* Day 11: audio polish */
+ok('duck presets + icons depth',H.DUCK_PRESETS.length===3&&
+ ['duck','eq','bell','pop','cursor','riser','boom','swipe','gate'].every(n=>H.ICONS[n])&&
+ H.duckPreset('nope').id==='balanced');
+ok('mergeSegments bridges gaps',(()=>{const m=H.mergeSegments(
+ [{start:3,end:4},{start:0,end:1},{start:1.2,end:1.8}],.35);
+ return m.length===2&&m[0].start===0&&m[0].end===1.8;})());
+ok('voice segments from cues padded+merged',(()=>{const v=H.voiceSegmentsFromCues(
+ [{start:1,end:2},{start:2.2,end:3},{start:6,end:7}]);
+ return v.length===2&&Math.abs(v[0].start-.92)<1e-9&&Math.abs(v[0].end-3.08)<1e-9;})());
+ok('voice segments from samples finds speech',(()=>{const v=H.voiceSegmentsFromSamples(
+ synth([[1,0],[2,.5],[1,0],[1,.5]]),16000);
+ return v.length===2&&Math.abs(v[0].start-1)<.08&&Math.abs(v[0].end-3)<.08;})());
+ok('duck gain: full outside, level inside',(()=>{
+ const seg=[{start:2,end:4}],o={level:.36,attack:.2,release:.5};
+ return H.duckGainAt(seg,0,o)===1&&H.duckGainAt(seg,3,o)===.36&&
+  H.duckGainAt(seg,9,o)===1;})());
+ok('duck gain: smooth attack + release',(()=>{
+ const seg=[{start:2,end:4}],o={level:.2,attack:.4,release:.8};
+ const a=H.duckGainAt(seg,1.8,o),r=H.duckGainAt(seg,4.4,o);
+ return a>.2&&a<1&&r>.2&&r<1&&Math.abs(a-.6)<.02&&Math.abs(r-.6)<.02;})());
+ok('duck gain: overlapping segments take deepest',(()=>{
+ const g=H.duckGainAt([{start:1,end:3},{start:2,end:5}],2.5,{level:.3});
+ return g===.3;})());
+ok('normalizeAudioFx sanitises junk',(()=>{const fx=H.normalizeAudioFx(
+ {duck:{on:1,preset:'nope',attack:99,segments:[{start:2,end:1},{start:0,end:1},'x']}});
+ return fx.duck.on===true&&fx.duck.preset==='balanced'&&fx.duck.attack===1&&
+  fx.duck.segments.length===1;})());
+ok('audioStats gated RMS ignores silence',(()=>{const st=H.audioStats(
+ synth([[2,.25],[4,0]]),16000);
+ return st.peak>.24&&st.rmsDb>-18&&st.rmsDb<-12&&st.activeWindows>0;})());
+ok('normalizeGain lifts quiet, protects peaks',(()=>{
+ const quiet=H.normalizeGain({peak:.1,rmsDb:-30},-16);
+ const hot=H.normalizeGain({peak:.95,rmsDb:-20},-14);
+ return quiet>3&&quiet<=4&&hot<=1.04&&hot>1;})());
+ok('normalizeGain silence is no-op',H.normalizeGain({peak:0,rmsDb:-99},-16)===1);
+ok('loudness targets social/balanced/gentle',H.LOUDNESS_TARGETS.length===3&&
+ H.loudnessTarget('social').db===-14&&H.loudnessTarget('nope').id==='balanced');
+ok('EQ presets: 7 with real biquad specs',H.EQ_PRESETS.length===7&&
+ H.EQ_PRESETS.every(p=>p.filters.every(f=>
+  ['highpass','lowpass','peaking','lowshelf','highshelf'].includes(f.type)&&f.freq>0))&&
+ H.eqPreset('voice-clear').filters.length===4&&H.eqPreset('none').filters.length===0);
+ok('gate envelope + gain opens on speech, closes on noise',(()=>{
+ const env=H.gateEnvelope(synth([[1,.5],[1,.001],[1,.5]]),16000);
+ return env.levels.length>=59&&H.gateGainAt(env,.5,-42)>.95&&
+  H.gateGainAt(env,1.5,-42)<.2;})());
+ok('gate soft knee is gradual',(()=>{const env={window:.05,levels:[-42,-42,-42]};
+ const g=H.gateGainAt(env,.05,-42);return g>.4&&g<.65;})());
+ok('item fx defaults + active detection',(()=>{
+ const d=H.normalizeItemFx({});
+ return d.eq==='none'&&d.normGain===1&&!H.itemFxActive({})&&
+  H.itemFxActive({fx:{eq:'warm'}})&&H.itemFxActive({fx:{normGain:2}});})());
+ok('SFX library: 12 generated effects with icons',H.SFX.length===12&&
+ ['whoosh','pop','click','ding','riser','boom'].every(id=>H.sfxById(id))&&
+ H.SFX.every(f=>H.ICONS[f.icon]&&f.dur>0&&f.dur<=1.5)&&
+ new Set(H.SFX.map(f=>f.id)).size===12);
+
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

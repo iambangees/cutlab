@@ -17,7 +17,12 @@ async function kvGet(k){const db=await idb();return new Promise(res=>{const q=db
 async function blobSet(k,v){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('blobs','readwrite');t.objectStore('blobs').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error);});}
 async function blobGet(k){const db=await idb();return new Promise(res=>{const q=db.transaction('blobs').objectStore('blobs').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null);});}
 
-function blankProject(name){return{id:H.uid(),name:name||'Untitled project',aspect:'9:16',clips:[],overlays:[],texts:[],audios:[],captions:null,updated:Date.now()};}
+function blankProject(name){return{id:H.uid(),name:name||'Untitled project',aspect:'9:16',clips:[],overlays:[],texts:[],audios:[],captions:null,audioFx:H.defaultAudioFx(),updated:Date.now()};}
+function audioFx(){const fx=project.audioFx;
+ if(!fx||!fx.duck||!Array.isArray(fx.duck.segments))
+  project.audioFx=H.normalizeAudioFx(fx);
+ return project.audioFx;}
+function itemFx(item){item.fx=H.normalizeItemFx(item);return item.fx;}
 function overlays(){if(!project.overlays)project.overlays=[];return project.overlays;}
 function snapshot(){undoStack.push(JSON.stringify(project));if(undoStack.length>60)undoStack.shift();redoStack=[];}
 let saveTimer=null;
@@ -69,6 +74,10 @@ async function loadSample(){
   style:'bold-caption',position:'bottom',size:44,karaoke:true,background:true,show:true,maxWords:6,wordTimed:true,source:'Sample captions'};
  const beat=await makeBeatBlob(9);const aid=H.uid();await blobSet(aid,beat);
  project.audios=[{id:aid,name:'Generated beat',start:0,dur:9,duration:9,volume:.8,fadeIn:.3,fadeOut:1}];
+ /* Day 11 demo: beat dips under each caption line (auto-duck) */
+ project.audioFx=H.defaultAudioFx();
+ project.audioFx.duck={on:true,preset:'balanced',attack:.18,release:.45,
+  segments:H.voiceSegmentsFromCues(project.captions.cues),source:'caption lines'};
  await ensureMedia();playhead=0;sel={kind:'clip',id:project.clips[0].id};
  refresh();save();toast('Sample loaded — press play, then try Export','sparkles');}
 
@@ -521,20 +530,30 @@ function syncMedia(t,play){
  project.clips.forEach(c=>{const m=mediaEls[c.id];if(!m||c.type!=='video')return;
   if(at&&at.clip.id===c.id){const st=H.sourceTime(c,at.local);
    if(Math.abs(m.el.currentTime-st)>.28)m.el.currentTime=st;
-   m.el.playbackRate=c.speed||1;m.el.volume=H.clamp(c.volume==null?1:c.volume,0,1);
+   m.el.playbackRate=c.speed||1;
+   const cfx=H.normalizeItemFx(c);
+   m.el.volume=H.clamp((c.volume==null?1:c.volume)*cfx.normGain*
+    (cfx.gateOn?H.gateGainAt(cfx.gateEnv,st,cfx.gateDb):1),0,1);
    if(play&&m.el.paused)m.el.play().catch(()=>{});if(!play)m.el.pause();}
   else if(!m.el.paused)m.el.pause();});
  overlays().forEach(ov=>{const m=mediaEls[ov.id];if(!m||ov.type!=='video')return;
   if(t>=ov.start&&t<ov.start+ov.dur){const st=H.overlaySourceTime(ov,t);
    if(Math.abs(m.el.currentTime-st)>.28)m.el.currentTime=st;
-   m.el.playbackRate=ov.speed||1;m.el.volume=H.clamp(ov.volume==null?0:ov.volume,0,1);
+   m.el.playbackRate=ov.speed||1;
+   const ofx=H.normalizeItemFx(ov);
+   m.el.volume=H.clamp((ov.volume==null?0:ov.volume)*ofx.normGain*
+    (ofx.gateOn?H.gateGainAt(ofx.gateEnv,st,ofx.gateDb):1),0,1);
    if(play&&m.el.paused)m.el.play().catch(()=>{});if(!play)m.el.pause();}
   else if(!m.el.paused)m.el.pause();});
  project.audios.forEach(a=>{const m=mediaEls[a.id];if(!m)return;
   const local=t-a.start;
   if(local>=0&&local<a.dur){const src=(a.offset||0)+local;
    if(Math.abs(m.el.currentTime-src)>.3)m.el.currentTime=src;
-   m.el.volume=H.clamp(a.volume*H.fadeGain(local,a.dur,a.fadeIn,a.fadeOut),0,1);
+   const afx=H.normalizeItemFx(a),dk=audioFx().duck;
+   const duck=(dk.on&&a.kind!=='sfx')?H.duckGainAt(dk.segments,t,
+    {level:H.duckPreset(dk.preset).level,attack:dk.attack,release:dk.release}):1;
+   m.el.volume=H.clamp(a.volume*H.fadeGain(local,a.dur,a.fadeIn,a.fadeOut)*
+    afx.normGain*duck*(afx.gateOn?H.gateGainAt(afx.gateEnv,src,afx.gateDb):1),0,1);
    if(play&&m.el.paused)m.el.play().catch(()=>{});if(!play)m.el.pause();}
   else if(!m.el.paused)m.el.pause();});}
 function loop(ts){if(!playing)return;const dt=(ts-lastTs)/1000;lastTs=ts;
@@ -805,6 +824,224 @@ $('#beatBtn').onclick=async()=>{snapshot();const id=H.uid();const blob=await mak
  await blobSet(id,blob);project.audios.push({id,name:'Generated beat',start:0,dur:Math.max(6,Math.ceil(total())),duration:Math.max(6,Math.ceil(total())),volume:.8,fadeIn:.2,fadeOut:1});
  await ensureMedia();refresh();save();toast('Beat loop added','audioLines');};
 $('#sampleBtn').onclick=loadSample;
+
+
+/* ---------- Day 11: audio polish ----------
+   Auto-duck, voice EQ + noise gate + loudness normalise, generated
+   sound effects. Duck/normalise/gate are heard in preview (element
+   volume) and baked into both exports; EQ is a biquad chain heard in
+   fast export — labelled plainly in the panel. */
+function polishTarget(){
+ if(sel.kind==='audio'){const a=project.audios.find(x=>x.id===sel.id&&x.kind!=='sfx');
+  if(a)return{kind:'audio',item:a};}
+ const c=selClip();if(c&&c.type==='video')return{kind:'clip',item:c};
+ const v=project.clips.find(x=>x.type==='video');
+ if(v)return{kind:'clip',item:v};
+ const a=project.audios.find(x=>x.kind!=='sfx');
+ return a?{kind:'audio',item:a}:null;}
+function drawDuckLane(){
+ const cv=$('#duckLane');if(!cv)return;
+ const dk=audioFx().duck,dur=Math.max(total(),.1);
+ const g=cv.getContext('2d'),W=cv.width,Hh=cv.height;
+ g.clearRect(0,0,W,Hh);
+ g.fillStyle='rgba(255,255,255,.05)';g.fillRect(0,0,W,Hh);
+ dk.segments.forEach(seg=>{g.fillStyle='rgba(255,77,141,.35)';
+  g.fillRect(seg.start/dur*W,0,Math.max(2,(seg.end-seg.start)/dur*W),Hh);});
+ g.beginPath();const level=H.duckPreset(dk.preset).level;
+ for(let x=0;x<=W;x+=3){const t=x/W*dur;
+  const gain=dk.on?H.duckGainAt(dk.segments,t,{level,attack:dk.attack,release:dk.release}):1;
+  const y=Hh-8-gain*(Hh-20);x===0?g.moveTo(x,y):g.lineTo(x,y);}
+ g.strokeStyle='#ffb020';g.lineWidth=2.5;g.stroke();
+ g.fillStyle='rgba(255,255,255,.65)';g.font='600 17px system-ui';
+ g.fillText('music level',10,22);
+ if(dk.segments.length)g.fillText('voice',Math.min(W-60,dk.segments[0].start/dur*W+6),22);}
+function renderAudioPanel(){
+ const box=$('#audioPolish');if(!box)return;
+ const dk=audioFx().duck,tgt=polishTarget();
+ const duckSecs=dk.segments.reduce((a,g)=>a+g.end-g.start,0);
+ box.innerHTML=
+  '<div class="toolCard" id="duckCard">'+
+  '<div class="toolHead"><span class="toolTile duckTile">'+I('duck',22)+'</span>'+
+  '<div><b>Auto-duck music</b><small>Music dips under the voice, rises in the gaps. No manual volume keyframes.</small></div></div>'+
+  '<label class="checkRow"><input type="checkbox" id="duckOn" '+(dk.on?'checked':'')+'><span>Duck music under voice</span></label>'+
+  '<div class="chiprow" id="duckPresets" role="group" aria-label="Duck amount">'+
+  H.DUCK_PRESETS.map(p=>'<button data-duck="'+p.id+'" class="'+(dk.preset===p.id?'on':'')+'" title="'+p.desc+'">'+p.name+'</button>').join('')+'</div>'+
+  '<div class="props"><div class="grid2">'+
+  '<label><span class="sliderLabel"><span>Dip speed</span><b>'+Math.round(dk.attack*1000)+'ms</b></span>'+
+  '<input type="range" id="duckAttack" min="0.02" max="0.8" step="0.01" value="'+dk.attack+'" aria-label="How fast music dips"></label>'+
+  '<label><span class="sliderLabel"><span>Come-back speed</span><b>'+Math.round(dk.release*1000)+'ms</b></span>'+
+  '<input type="range" id="duckRelease" min="0.05" max="1.6" step="0.01" value="'+dk.release+'" aria-label="How fast music comes back"></label>'+
+  '</div></div>'+
+  '<canvas id="duckLane" width="640" height="96" aria-label="Music level under voice"></canvas>'+
+  '<p class="note" id="duckStatus">'+I('info',14)+'<span>'+
+  (dk.segments.length
+   ?'Voice found in '+dk.segments.length+' stretch'+(dk.segments.length>1?'es':'')+
+    ' ('+duckSecs.toFixed(1)+'s) from '+esc(dk.source||'analysis')+
+    '. Pink blocks are voice; the amber line is your music level. Sound effects are never ducked.'
+   :'No voice map yet. Analyse reads your clips for speech — or your caption lines if the clips have no usable audio — and builds the dip map on this device.')+
+  '</span></p>'+
+  '<button class="big" id="duckAnalyse">'+I('waveform',18)+' Analyse voice &amp; duck</button>'+
+  (dk.segments.length?'<button class="ghost" id="duckClear" style="width:100%">'+I('trash',16)+' Clear voice map</button>':'')+
+  '</div>'+
+  '<div class="toolCard" id="voiceCard">'+
+  '<div class="toolHead"><span class="toolTile voiceTile">'+I('eq',22)+'</span>'+
+  '<div><b>Voice polish</b><small>EQ, noise gate and loudness for one track at a time.</small></div></div>'+
+  (tgt
+   ?'<p class="note">'+I(tgt.kind==='audio'?'music':'film',14)+'<span>Polishing: <b>'+esc(tgt.item.name)+'</b>'+
+     (sel.id===tgt.item.id?' (selected)':' — tap another clip or audio track to switch')+'</span></p>'+
+    '<div class="propHead">'+I('eq',15)+'Tone (EQ)</div>'+
+    '<div class="chiprow" id="eqPresets" role="group" aria-label="EQ preset">'+
+    H.EQ_PRESETS.map(p=>'<button data-eq="'+p.id+'" class="'+(H.normalizeItemFx(tgt.item).eq===p.id?'on':'')+'" title="'+p.desc+'">'+p.name+'</button>').join('')+'</div>'+
+    '<p class="note">'+I('info',14)+'<span>'+esc(H.eqPreset(H.normalizeItemFx(tgt.item).eq).desc)+
+    '. EQ is baked into fast export; preview and realtime export play the original tone.</span></p>'+
+    '<label class="checkRow"><input type="checkbox" id="gateOn" '+(H.normalizeItemFx(tgt.item).gateOn?'checked':'')+'>'+
+    '<span>Noise gate — quiet room noise between words drops away</span></label>'+
+    '<div class="props"><label><span class="sliderLabel"><span>Gate threshold</span><b>'+Math.round(H.normalizeItemFx(tgt.item).gateDb)+' dB</b></span>'+
+    '<input type="range" id="gateDb" min="-60" max="-24" step="1" value="'+H.normalizeItemFx(tgt.item).gateDb+'" aria-label="Noise gate threshold in decibels"></label></div>'+
+    '<div class="propHead">'+I('gauge',15)+'Loudness</div>'+
+    '<div class="chiprow" id="loudTargets" role="group" aria-label="Loudness target">'+
+    H.LOUDNESS_TARGETS.map(p=>'<button data-loud="'+p.id+'" class="'+(H.normalizeItemFx(tgt.item).loudness===p.id?'on':'')+'" title="'+p.desc+'">'+p.name+' '+p.db+' dB</button>').join('')+'</div>'+
+    '<button class="big" id="normBtn">'+I('volume',18)+' Normalise loudness</button>'+
+    (H.normalizeItemFx(tgt.item).normLabel
+     ?'<p class="note">'+I('checkCircle',14)+'<span>'+esc(H.normalizeItemFx(tgt.item).normLabel)+
+       '</span></p><button class="ghost" id="normReset" style="width:100%">'+I('rotate',16)+' Reset loudness</button>'
+     :'<p class="note">'+I('info',14)+'<span>Measures this track and lifts or lowers it to a steady level, so viewers do not reach for the volume. RMS estimate, peaks protected.</span></p>')
+   :'<p class="note">'+I('info',14)+'<span>Add a talking video or a voice/music track first, then polish it here.</span></p>')+
+  '</div>';
+ drawDuckLane();
+ $('#duckOn').onchange=e=>{dk.on=e.target.checked;save();renderAudioPanel();};
+ $$('#duckPresets [data-duck]').forEach(b=>b.onclick=()=>{dk.preset=b.dataset.duck;save();renderAudioPanel();});
+ $('#duckAttack').oninput=e=>{dk.attack=+e.target.value;save();drawDuckLane();};
+ $('#duckAttack').onchange=()=>renderAudioPanel();
+ $('#duckRelease').oninput=e=>{dk.release=+e.target.value;save();drawDuckLane();};
+ $('#duckRelease').onchange=()=>renderAudioPanel();
+ $('#duckAnalyse').onclick=analyseDuck;
+ const dc=$('#duckClear');if(dc)dc.onclick=()=>{snapshot();dk.segments=[];dk.source='';dk.on=false;save();renderAudioPanel();};
+ if(!tgt)return;
+ const fx=itemFx(tgt.item);
+ $$('#eqPresets [data-eq]').forEach(b=>b.onclick=()=>{snapshot();fx.eq=b.dataset.eq;save();renderAudioPanel();
+  toast('EQ: '+H.eqPreset(fx.eq).name+' — heard in fast export','eq');});
+ $('#gateOn').onchange=async e=>{
+  if(e.target.checked&&!fx.gateEnv){
+   try{const dec=await decodeMono(tgt.item.id);
+    fx.gateEnv=H.gateEnvelope(dec.samples,dec.sampleRate);}
+   catch(err){toast('Could not read that audio for the gate','alert');
+    e.target.checked=false;return;}}
+  snapshot();fx.gateOn=e.target.checked;save();renderAudioPanel();
+  toast(fx.gateOn?'Noise gate on — play to hear the gaps clean up':'Noise gate off','gate');};
+ $('#gateDb').oninput=e=>{fx.gateDb=+e.target.value;save();};
+ $('#gateDb').onchange=()=>renderAudioPanel();
+ $$('#loudTargets [data-loud]').forEach(b=>b.onclick=()=>{fx.loudness=b.dataset.loud;save();renderAudioPanel();});
+ $('#normBtn').onclick=()=>normalizeTarget(tgt);
+ const nr=$('#normReset');if(nr)nr.onclick=()=>{snapshot();fx.normGain=1;fx.normLabel='';save();renderAudioPanel();};}
+async function analyseDuck(){
+ const btn=$('#duckAnalyse');if(btn){btn.disabled=true;btn.innerHTML=I('timer',18)+' Listening for voice…';}
+ let segs=[],source='',acc=0;
+ for(const c of project.clips){
+  const cd=H.clipDur(c);
+  if(c.type==='video'&&(c.volume==null||c.volume>0)){
+   try{const dec=await decodeMono(c.id);
+    H.voiceSegmentsFromSamples(dec.samples,dec.sampleRate).forEach(g=>{
+     const s=Math.max(g.start,c.trimStart),e=Math.min(g.end,c.trimEnd);
+     if(e>s)segs.push({start:acc+(s-c.trimStart)/(c.speed||1),
+      end:acc+(e-c.trimStart)/(c.speed||1)});});
+   }catch(err){/* no readable audio in this clip */}}
+  acc+=cd;}
+ if(segs.length)source='clip voice';
+ else if(project.captions&&project.captions.cues&&project.captions.cues.length){
+  segs=H.voiceSegmentsFromCues(project.captions.cues);source='caption lines';}
+ if(!segs.length){renderAudioPanel();
+  toast('No voice found — add a talking clip or generate captions first','alert');return;}
+ snapshot();const dk=audioFx().duck;
+ dk.segments=H.mergeSegments(segs,.35);dk.source=source;dk.on=true;
+ save();renderAudioPanel();
+ toast('Music will dip under '+dk.segments.length+' voice stretch'+
+  (dk.segments.length>1?'es':'')+' ('+source+')','duck');}
+async function normalizeTarget(tgt){
+ const btn=$('#normBtn');if(btn){btn.disabled=true;btn.innerHTML=I('timer',18)+' Measuring…';}
+ try{
+  const dec=await decodeMono(tgt.item.id);
+  const sr=dec.sampleRate;
+  const r0=tgt.kind==='clip'?tgt.item.trimStart:(tgt.item.offset||0);
+  const r1=tgt.kind==='clip'?tgt.item.trimEnd:r0+tgt.item.dur;
+  const slice=dec.samples.subarray(Math.max(0,Math.floor(r0*sr)),
+   Math.min(dec.samples.length,Math.ceil(r1*sr)));
+  if(slice.length<sr*.1)throw new Error('too short');
+  const stats=H.audioStats(slice,sr),fx=itemFx(tgt.item);
+  const target=H.loudnessTarget(fx.loudness);
+  const gain=H.normalizeGain(stats,target.db);
+  snapshot();fx.normGain=gain;
+  const dbChange=20*Math.log10(gain);
+  fx.normLabel='Was about '+Math.round(stats.rmsDb)+' dB, '+
+   (Math.abs(dbChange)<.5?'already at target — left as is':
+    (dbChange>0?'lifted +':'lowered ')+dbChange.toFixed(1)+' dB')+
+   ' toward '+target.name+' '+target.db+' dB. Peaks protected'+
+   (gain>1?'; preview boost caps at full volume, export applies it all.':'.');
+  save();renderAudioPanel();
+  toast('Loudness normalised: '+(dbChange>=0?'+':'')+dbChange.toFixed(1)+' dB','volume');
+ }catch(e){renderAudioPanel();toast('Could not measure that audio','alert');}}
+/* Generated sound effects — synthesised, no downloads, no copyright. */
+async function makeSfxBlob(id){
+ const def=H.sfxById(id);if(!def)throw new Error('unknown sfx');
+ const sr=44100,oc=new OfflineAudioContext(2,Math.ceil(sr*def.dur),sr);
+ const master=oc.createGain();master.gain.value=.9;master.connect(oc.destination);
+ const noise=(t,dur,filterType,f0,f1,peak)=>{
+  const len=Math.ceil(sr*dur),buf=oc.createBuffer(1,len,sr),d=buf.getChannelData(0);
+  for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
+  const src=oc.createBufferSource();src.buffer=buf;
+  const f=oc.createBiquadFilter();f.type=filterType;f.Q.value=1.1;
+  f.frequency.setValueAtTime(f0,t);
+  if(f1)f.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  const g=oc.createGain();g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(peak,t+dur*.35);
+  g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  src.connect(f).connect(g).connect(master);src.start(t);src.stop(t+dur+.05);};
+ const tone=(t,dur,type,f0,f1,peak)=>{
+  const o=oc.createOscillator();o.type=type;
+  o.frequency.setValueAtTime(f0,t);
+  if(f1)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  const g=oc.createGain();g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(peak,t+.012);
+  g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(master);o.start(t);o.stop(t+dur+.05);};
+ if(id==='whoosh')noise(0,.7,'bandpass',350,2600,.8);
+ else if(id==='swipe')noise(0,.35,'bandpass',1800,500,.55);
+ else if(id==='pop')tone(0,.25,'sine',420,90,.85);
+ else if(id==='click'){noise(0,.06,'highpass',2500,null,.7);tone(0,.12,'square',1400,900,.18);}
+ else if(id==='ding'){tone(0,.9,'sine',1568,null,.55);tone(0,.7,'sine',3136,null,.18);}
+ else if(id==='chime'){tone(0,.55,'sine',880,null,.5);tone(.16,.95,'sine',1318,null,.5);}
+ else if(id==='riser'){tone(0,1.4,'sawtooth',110,880,.16);noise(0,1.4,'bandpass',400,3200,.3);}
+ else if(id==='boom'){tone(0,1.2,'sine',130,34,.95);noise(0,.5,'lowpass',500,90,.5);}
+ else if(id==='shutter'){noise(0,.05,'highpass',1800,null,.8);noise(.11,.07,'highpass',1400,null,.7);}
+ else if(id==='sparkle'){[1568,2093,2637,3136].forEach((f,i)=>tone(i*.13,.55,'sine',f,null,.32));}
+ else if(id==='buzz'){tone(0,.5,'square',185,null,.3);tone(0,.5,'square',196,null,.3);}
+ else if(id==='drum'){tone(0,.6,'sine',160,42,.95);noise(0,.09,'highpass',1200,null,.35);}
+ return wavBlob(await oc.startRendering());}
+const sfxPreviewUrls={};
+async function previewSfx(id){
+ if(!sfxPreviewUrls[id])sfxPreviewUrls[id]=URL.createObjectURL(await makeSfxBlob(id));
+ const a=new Audio(sfxPreviewUrls[id]);a.play().catch(()=>{});}
+async function addSfx(id){
+ const def=H.sfxById(id);if(!def)return;
+ snapshot();const aid=H.uid();
+ await blobSet(aid,await makeSfxBlob(id));
+ project.audios.push({id:aid,kind:'sfx',sfx:id,name:def.name+' (SFX)',
+  start:Math.min(playhead,Math.max(0,total()-.1)),dur:def.dur,duration:def.dur,
+  volume:.9,fadeIn:0,fadeOut:.04});
+ await ensureMedia();sel={kind:'audio',id:aid};refresh();save();
+ toast(def.name+' added at the playhead — drag it where it belongs','pop');}
+function renderSfxPanel(){
+ const box=$('#sfxPanel');if(!box)return;
+ box.innerHTML='<div class="toolCard" id="sfxCard">'+
+  '<div class="toolHead"><span class="toolTile sfxTile">'+I('pop',22)+'</span>'+
+  '<div><b>Sound effects</b><small>Generated on your device — no downloads, no copyright worries. Tap to hear, plus to place at the playhead.</small></div></div>'+
+  '<div id="sfxGrid">'+H.SFX.map(fx=>
+   '<div class="sfxItem"><button class="sfxPlay" data-sfxplay="'+fx.id+'" title="Hear '+fx.name+' — '+fx.desc+'">'+
+   I(fx.icon,20)+'<span>'+fx.name+'</span><small>'+fx.dur.toFixed(fx.dur<1?2:1)+'s</small></button>'+
+   '<button class="sfxAdd" data-sfxadd="'+fx.id+'" title="Add '+fx.name+' at playhead" aria-label="Add '+fx.name+' at playhead">'+
+   I('plus',17)+'</button></div>').join('')+'</div></div>';
+ $$('#sfxGrid [data-sfxplay]').forEach(b=>b.onclick=()=>previewSfx(b.dataset.sfxplay));
+ $$('#sfxGrid [data-sfxadd]').forEach(b=>b.onclick=()=>addSfx(b.dataset.sfxadd));}
 
 /* ---------- text & stickers ---------- */
 $('#addTextBtn').onclick=()=>{snapshot();
@@ -1350,6 +1587,8 @@ function renderProps(){
   $('#apFo').oninput=e=>{au.fadeOut=+e.target.value;save();};
   $('#apDur').oninput=e=>{au.dur=+e.target.value;renderTimeline();save();};}
  renderSlotPanel();
+ renderAudioPanel();
+ renderSfxPanel();
  renderCaptionPanel();
  renderTranscriptPanel();
  renderSilencePanel();
@@ -2512,9 +2751,31 @@ function loadMediabunny(){
 async function decodeBlobAudio(oc,id){
  const blob=await blobGet(id);if(!blob)return null;
  return oc.decodeAudioData(await blob.arrayBuffer());}
-/* Offline mix: music tracks (offset, fades, volume) + video clip audio
-   (trim, speed, volume) rendered to one stereo buffer. Sources that
-   fail to decode are counted and reported, never silently dropped. */
+/* Day 11: EQ biquad chain for one source (fast export). Returns the
+   node to feed the source into; output lands on dest. */
+function connectEq(oc,src,item,dest){
+ const filters=H.eqPreset(H.normalizeItemFx(item).eq).filters;
+ if(!filters.length){src.connect(dest);return;}
+ let node=src;
+ filters.forEach(f=>{const b=oc.createBiquadFilter();b.type=f.type;
+  b.frequency.value=f.freq;if(f.q)b.Q.value=f.q;if(f.gain)b.gain.value=f.gain;
+  node.connect(b);node=b;});
+ node.connect(dest);}
+/* Sampled gain curve (50ms steps) so fades, ducking, normalise and
+   the noise gate all ride one automation lane, exactly as previewed. */
+function setGainCurve(g,t0,dur,fn){
+ const n=Math.max(2,Math.ceil(dur/.05)+1),curve=new Float32Array(n);
+ for(let i=0;i<n;i++)curve[i]=Math.max(0,fn(i/(n-1)*dur));
+ g.gain.setValueCurveAtTime(curve,t0,Math.max(dur,.01));}
+function duckGainTimeline(t,item){
+ const dk=audioFx().duck;
+ if(!dk.on||(item&&item.kind==='sfx'))return 1;
+ return H.duckGainAt(dk.segments,t,{level:H.duckPreset(dk.preset).level,
+  attack:dk.attack,release:dk.release});}
+/* Offline mix: music tracks (offset, fades, volume, duck, EQ, gate,
+   normalise) + video clip audio (trim, speed, volume, EQ, gate,
+   normalise) rendered to one stereo buffer. Sources that fail to
+   decode are counted and reported, never silently dropped. */
 async function buildAudioMix(dur){
  const sr=48000;
  if(dur>900)throw new Error('Video is over 15 minutes — fast export audio mix would need too much memory');
@@ -2524,12 +2785,11 @@ async function buildAudioMix(dur){
   try{const buf=await decodeBlobAudio(oc,a.id);if(!buf){skipped++;continue;}
    const src=oc.createBufferSource();src.buffer=buf;
    const g=oc.createGain();const vol=H.clamp(a.volume==null?1:a.volume,0,1);
-   const t0=Math.max(0,a.start),fi=a.fadeIn||0,fo=a.fadeOut||0;
-   g.gain.setValueAtTime(fi>0?0:vol,t0);
-   if(fi>0)g.gain.linearRampToValueAtTime(vol,t0+Math.min(fi,a.dur));
-   if(fo>0){g.gain.setValueAtTime(vol,Math.max(t0,t0+a.dur-fo));
-    g.gain.linearRampToValueAtTime(0,t0+a.dur);}
-   src.connect(g).connect(oc.destination);
+   const t0=Math.max(0,a.start),afx=H.normalizeItemFx(a);
+   setGainCurve(g,t0,a.dur,local=>vol*H.fadeGain(local,a.dur,a.fadeIn,a.fadeOut)*
+    afx.normGain*duckGainTimeline(t0+local,a)*
+    (afx.gateOn?H.gateGainAt(afx.gateEnv,(a.offset||0)+local,afx.gateDb):1));
+   connectEq(oc,src,a,g);g.connect(oc.destination);
    src.start(t0,a.offset||0,a.dur);sources++;
   }catch(e){skipped++;}}
  let acc=0;
@@ -2539,8 +2799,11 @@ async function buildAudioMix(dur){
   try{const buf=await decodeBlobAudio(oc,c.id);
    if(!buf||!buf.length){continue;} /* video with no audio track: normal, not a skip */
    const src=oc.createBufferSource();src.buffer=buf;src.playbackRate.value=c.speed||1;
-   const g=oc.createGain();g.gain.value=H.clamp(c.volume==null?1:c.volume,0,1);
-   src.connect(g).connect(oc.destination);
+   const g=oc.createGain();const cvol=H.clamp(c.volume==null?1:c.volume,0,1);
+   const cfx=H.normalizeItemFx(c);
+   setGainCurve(g,start,cd,local=>cvol*cfx.normGain*
+    (cfx.gateOn?H.gateGainAt(cfx.gateEnv,c.trimStart+local*(c.speed||1),cfx.gateDb):1));
+   connectEq(oc,src,c,g);g.connect(oc.destination);
    src.start(start,c.trimStart,cd*(c.speed||1));sources++;
   }catch(e){/* undecodable clip audio (often: no audio track) — realtime keeps it if present */
    skipped++;}}
@@ -2549,8 +2812,11 @@ async function buildAudioMix(dur){
   try{const buf=await decodeBlobAudio(oc,ov.id);
    if(!buf||!buf.length)continue;
    const src=oc.createBufferSource();src.buffer=buf;src.playbackRate.value=ov.speed||1;
-   const g=oc.createGain();g.gain.value=H.clamp(ov.volume,0,1);
-   src.connect(g).connect(oc.destination);
+   const g=oc.createGain();const ovol=H.clamp(ov.volume,0,1);
+   const ofx=H.normalizeItemFx(ov);
+   setGainCurve(g,ov.start,ov.dur,local=>ovol*ofx.normGain*
+    (ofx.gateOn?H.gateGainAt(ofx.gateEnv,(ov.trimStart||0)+local*(ov.speed||1),ofx.gateDb):1));
+   connectEq(oc,src,ov,g);g.connect(oc.destination);
    src.start(ov.start,ov.trimStart||0,ov.dur*(ov.speed||1));sources++;
   }catch(e){skipped++;}}
  if(!sources)return{buffer:null,sources:0,skipped:skipped};
@@ -2784,7 +3050,8 @@ document.addEventListener('keydown',e=>{
   keyframes:{ui:kfUI,panel:kfPanelHtml},
  background:{seg:()=>seg,panel:bgPanelHtml,loadSegmenter,segmentItem,bgOf},
   templates:{load:loadTemplate,render:renderTemplates,slots:()=>H.templateSlots(project)},
-  transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
+  audio:{analyseDuck,addSfx,previewSfx,makeSfxBlob,normalizeTarget,polishTarget,fx:audioFx},
+ transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
    render:renderTranscriptPanel,words:transcriptWords}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();

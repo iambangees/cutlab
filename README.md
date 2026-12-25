@@ -5,6 +5,19 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Day 11 sprint — audio polish (2026-12-25)
+
+The Audio tab now polishes sound. **Auto-duck** listens to your clips for
+speech (or uses your caption lines) and dips the music under the voice —
+Light/Balanced/Strong, with dip and come-back speeds and a lane showing
+voice blocks against the music level. **Voice polish** gives each track
+seven EQ presets (Voice clear, Warm, Bright, Phone fix, Deep, Clean room —
+baked into fast export), a noise gate that cleans the gaps between words,
+and loudness normalise to Social/Balanced/Gentle levels with peak
+protection. Twelve **sound effects** (whoosh, pop, ding, riser, boom,
+shutter…) are generated on-device: tap to hear, plus to drop one at the
+playhead. No downloads, no copyright worries.
+
 ## Day 10 sprint — templates (2026-12-24)
 
 The Media tab opens with **Templates**: Talking Head, Product Ad, Lyrics

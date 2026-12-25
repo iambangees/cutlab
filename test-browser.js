@@ -712,12 +712,90 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('exported file duration ~2s',outDur>1.7&&outDur<2.4,'dur='+outDur);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-fast-export.png')});
  await page.click('#modalClose');
+
+ // Day 11: audio polish (desktop)
+ await page.click('#tabs button[data-tab="audio"]');await sleep(350);
+ log('duck card + voice card + sfx grid render',
+  await page.evaluate(()=>!!document.getElementById('duckCard')&&
+   !!document.getElementById('voiceCard')&&
+   document.querySelectorAll('#sfxGrid .sfxItem').length===12));
+ log('duck presets = 3, EQ presets = 7',
+  await page.evaluate(()=>document.querySelectorAll('#duckPresets [data-duck]').length===3&&
+   document.querySelectorAll('#eqPresets [data-eq]').length===7));
+ await page.evaluate(()=>document.getElementById('duckAnalyse').scrollIntoView({block:'center'}));
+ await page.click('#duckAnalyse');
+ await page.waitForFunction(()=>window.__cutlab.project.audioFx&&
+  window.__cutlab.project.audioFx.duck.on&&
+  window.__cutlab.project.audioFx.duck.segments.length>0,{timeout:15000});
+ log('analyse voice builds duck map',await page.evaluate(()=>{
+  const dk=window.__cutlab.project.audioFx.duck;
+  return dk.segments.length>0&&/voice found/i.test(document.getElementById('duckStatus').textContent);}));
+ log('duck lane canvas painted',await page.evaluate(()=>{
+  const cv=document.getElementById('duckLane'),d=cv.getContext('2d')
+   .getImageData(0,0,cv.width,cv.height).data;let lit=0;
+  for(let i=0;i<d.length;i+=40)if(d[i]+d[i+1]+d[i+2]>180)lit++;
+  return lit>30;}));
+ await page.evaluate(()=>document.querySelector('#duckPresets [data-duck="strong"]').scrollIntoView({block:'center'}));await sleep(300);
+ await page.click('#duckPresets [data-duck="strong"]');await sleep(250);
+ log('strong duck preset applies',await page.evaluate(()=>
+  window.__cutlab.project.audioFx.duck.preset==='strong'&&
+  window.__cutlab.helpers.duckGainAt(
+   window.__cutlab.project.audioFx.duck.segments,
+   window.__cutlab.project.audioFx.duck.segments[0].start+.05,
+   {level:.17})<.3));
+ await page.evaluate(()=>document.querySelector('#eqPresets [data-eq="voice-clear"]').scrollIntoView({block:'center'}));
+ await page.click('#eqPresets [data-eq="voice-clear"]');await sleep(300);
+ log('voice-clear EQ set on polish target',await page.evaluate(()=>{
+  const t=window.__cutlab.audio.polishTarget();
+  return t&&t.item.fx&&t.item.fx.eq==='voice-clear';}));
+ await page.evaluate(()=>document.getElementById('gateOn').scrollIntoView({block:'center'}));
+ await page.click('#gateOn');
+ await page.waitForFunction(()=>{const t=window.__cutlab.audio.polishTarget();
+  return t&&t.item.fx&&t.item.fx.gateOn&&t.item.fx.gateEnv&&
+   t.item.fx.gateEnv.levels.length>10;},{timeout:15000});
+ log('noise gate on with analysed envelope',true);
+ await page.evaluate(()=>document.getElementById('normBtn').scrollIntoView({block:'center'}));
+ await page.click('#normBtn');
+ await page.waitForFunction(()=>{const t=window.__cutlab.audio.polishTarget();
+  return t&&t.item.fx&&t.item.fx.normLabel&&t.item.fx.normLabel.length>10;},{timeout:15000});
+ log('loudness normalise measures + labels',await page.evaluate(()=>{
+  const t=window.__cutlab.audio.polishTarget();
+  return /dB/.test(t.item.fx.normLabel)&&t.item.fx.normGain>=.2&&t.item.fx.normGain<=4;}));
+ const sfxBefore=await page.evaluate(()=>window.__cutlab.project.audios.length);
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(1);
+  document.querySelector('#sfxGrid [data-sfxadd="pop"]').scrollIntoView({block:'center'});});
+ await sleep(300);
+ await page.click('#sfxGrid [data-sfxadd="pop"]');
+ await page.waitForFunction(n=>window.__cutlab.project.audios.length===n+1,
+  {timeout:15000},sfxBefore);
+ log('SFX pop added at playhead as audio clip',await page.evaluate(()=>{
+  const a=window.__cutlab.project.audios[window.__cutlab.project.audios.length-1];
+  return a.kind==='sfx'&&a.sfx==='pop'&&Math.abs(a.start-1)<.15&&a.dur>0;}));
+ log('SFX blob renders real audio',await page.evaluate(async()=>{
+  const b=await window.__cutlab.audio.makeSfxBlob('whoosh');
+  return b.size>5000&&b.type==='audio/wav';}));
+ const emojiAudio=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;const bad=[];
+  document.querySelectorAll('#audioPolish,#sfxPanel').forEach(root=>{
+   const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+   while(n=w.nextNode())if(EMOJI.test(n.textContent))bad.push(n.textContent.trim().slice(0,40));});
+  return bad;});
+ log('no emoji in audio polish UI (DOM scan)',emojiAudio.length===0,emojiAudio.join(' | '));
+ await page.evaluate(()=>{document.getElementById('duckCard').scrollIntoView({block:'start'});window.scrollTo(0,0);});
+ await sleep(350);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-audio.png')});
  await page.screenshot({path:path.join(__dirname,'test-screenshot-desktop.png')});
  // mobile
  await page.setViewport({width:360,height:740});await sleep(500);
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no horizontal overflow 360px',!overflow);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-mobile.png')});
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="audio"]').click();
+  document.getElementById('sfxPanel').scrollIntoView();});await sleep(450);
+ const overflowAudio=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with audio polish',!overflowAudio);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-audio-mobile.png')});
+
  await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="tools"]').click();
   document.getElementById('silenceCard').scrollIntoView();});await sleep(400);
  const overflow2=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
