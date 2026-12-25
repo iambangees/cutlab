@@ -1,11 +1,11 @@
 # CutLab
 
-Bangees' own CapCut-style video editor — free/open-source browser tech only, no server, no watermark.
+A CapCut-style video editor by Bangees — free/open-source browser tech only, no server, no watermark.
 Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
-## Day 11 sprint — audio polish (2026-12-25)
+## Audio polish
 
 The Audio tab now polishes sound. **Auto-duck** listens to your clips for
 speech (or uses your caption lines) and dips the music under the voice —
@@ -18,7 +18,7 @@ protection. Twelve **sound effects** (whoosh, pop, ding, riser, boom,
 shutter…) are generated on-device: tap to hear, plus to drop one at the
 playhead. No downloads, no copyright worries.
 
-## Day 10 sprint — templates (2026-12-24)
+## Templates
 
 The Media tab opens with **Templates**: Talking Head, Product Ad, Lyrics
 Video, Photo Story, Meme / Skit and Business Promo, each with an aspect-true
@@ -31,7 +31,7 @@ trimmed to the slot; drag its edge to extend). **Save current** turns any of
 your own edits into a reusable template: clips become empty slots, text and
 pacing stay, music does not. Templates and projects stay on the device.
 
-## Day 9 sprint — background removal + chroma key (2026-12-23)
+## Background removal + chroma key
 
 Select a main clip or an overlay and open **Background removal**. **Person
 cutout** finds the person and drops the room (MediaPipe selfie segmentation,
@@ -44,7 +44,7 @@ underneath, or sit on a blurred version of the same shot, a flat studio
 colour, or one of 6 designed gradient backdrops. Works in preview, cover
 picker and both export engines (fast export segments every frame exactly).
 
-## Day 8 sprint — keyframes (2026-12-22)
+## Keyframes
 
 Select an overlay, text or sticker and open **Keyframes**: 12 one-tap animation
 presets (Pop in, Zoom in, Slow zoom, Slide from left/right, Rise up, Drop in,
@@ -59,7 +59,7 @@ jumps. Diamonds show on the timeline clips, survive split / duplicate /
 silence + transcript ripple cuts, and burn into both export engines. The
 sample reaction cam now floats on keyframes.
 
-## Day 7 sprint — overlay track / PiP (2026-12-21)
+## Overlay track / PiP
 
 Media tab → **Add overlay video / photo**: a second layer floats over the main clip
 on its own timeline track — reaction cam, duet, split screen, logo bug. 9 layout
@@ -69,7 +69,7 @@ resize handle, rounded/square/circle shapes, border width + colours, 7 blend mod
 Split/Duplicate/Delete, silence/transcript ripple, cover picker and both export
 engines all include overlays; the sample project ships a reaction-cam overlay.
 
-## Day 6 sprint — transcript editing (2026-12-20)
+## Transcript editing
 
 Tools tab → **Transcript editing**: edit the video like a document. Every caption word
 is tappable — tap to jump there, tap another word to select the run between, then cut:
@@ -82,7 +82,7 @@ words/cuts/seconds-saved preview, and undo that restores video and words togethe
 Works on generated captions or imported SRT/VTT (approximate timings are labelled,
 with Gentle tightness recommended there).
 
-## Day 5 sprint — auto-captions (2026-12-19)
+## Auto-captions
 
 Tools tab → **Auto-captions**: Whisper (Tiny ~41 MB / Base ~77 MB, one-time download,
 then offline) transcribes all clips, the selected clip, or the audio track entirely
@@ -92,14 +92,14 @@ words-per-caption controls, an editable cue list on a dedicated timeline track, 
 SRT/VTT export + import (import needs no download). English works best; Pidgin is
 approximated and every word is fixable in the cue list.
 
-## Day 4 sprint — WebCodecs fast export (2026-12-18)
+## WebCodecs fast export
 
 Export engine picker (Auto / Fast / Realtime): frame-stepped WebCodecs encode via
 Mediabunny (MP4 H.264+AAC where supported, else WebM), offline audio mix, progress
 with speed multiple, cancel, and automatic realtime fallback with an honest
 faster/slower-than-realtime readout. Sound is never dropped to go fast.
 
-## Day 3 sprint — export presets + cover picker (2026-12-17)
+## Export presets + cover picker
 
 Export is now "where is it going?": TikTok / Reels / Shorts (1080×1920), YouTube
 (1920×1080), WhatsApp (720×1280, small file for Status/data), Feed 4:5, Square and
@@ -111,7 +111,7 @@ a platform safe-frame guide (where buttons/captions will cover your video), an
 optional cover title, and a full-size JPG download. Exports show seconds left, can be
 cancelled, and report actual vs estimated size. Choices are remembered.
 
-## Day 2 sprint — beat markers + snap + auto-cut (2026-12-16)
+## Beat markers + snap + auto-cut
 
 Tools tab → **Beat markers**: on-device tempo detection (onset envelope + autocorrelation,
 60–180 BPM) puts amber markers on the timeline (tall ticks = bar starts). Spacing presets
@@ -120,15 +120,15 @@ snap-to-beat for trimming, dragging and seeking, and **Auto-cut** that splits cl
 beat (all/selected, min-piece guard, undo). Markers save with the project and follow the
 music clip. Best on drum-heavy tracks; sparse music can fool it — the fixes are built in.
 
-## Day 1 sprint — silence remover (2026-12-16)
+## Silence remover
 
 Tools tab → **Silence remover**: analyse a selected video clip/audio or all clips (on-device RMS
 detection over decoded audio, zero downloads), Gentle/Balanced/Tight presets plus threshold /
 shortest-pause / speech-padding sliders with live recompute, waveform preview with pink cut
 regions (tap to seek), time-saved stats and a clickable cut list. Apply splits the clip and
-ripples text/music to match (toggleable); undo restores. See `ROADMAP.md` for the 14-day plan.
+ripples text/music to match (toggleable); undo restores.
 
-## v2 quality pass (2026-12-15)
+## Interface and style library
 
 - **Custom SVG icon system** — hand-drawn inline set (24px grid, 1.8 stroke, rounded caps, `currentColor`) for every UI control. No emoji in the interface; emoji lives only in the sticker content picker.
 - **Text style library** — 13 one-tap presets (Bold Caption, Neon Glow, Outline, Shadow Pop, Pill Label, Gradient, Retro, Minimal, Karaoke, News Lower-third, Handwritten, 3D Block, Serif Elegant) with live mini previews, gradient/glow/outline/pill canvas rendering, and 7 font stacks (Inter, Montserrat, Bebas Neue, Playfair Display, Space Grotesk, Caveat via Google Fonts + system fallback offline).
@@ -143,5 +143,22 @@ ripples text/music to match (toggleable); undo restores. See `ROADMAP.md` for th
 
 **Honest limits:** realtime export takes as long as the video (fast export where supported); format depends on browser; large 4K clips may struggle on low-RAM phones; single main video track (text/sticker + audio tracks separate); Google Fonts need network first load, system fallbacks after.
 
-Publish: push `main`, `git subtree push --prefix site origin gh-pages`.
-Tests: `node test-unit.js`, `node test-browser.js` (incl. real export + no-emoji-in-chrome DOM scan).
+## Run locally
+
+```bash
+python3 -m http.server -d site 8080
+# open http://localhost:8080
+```
+
+## Tests
+
+```bash
+node test-unit.js
+node test-browser.js
+```
+
+## Attribution
+
+Fast export uses [Mediabunny](https://mediabunny.dev/) (see
+`site/LICENSE-mediabunny.txt`); person cutout uses MediaPipe selfie
+segmentation and auto-captions use Whisper, both running on-device.
