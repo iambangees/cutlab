@@ -150,7 +150,12 @@ var ICONS={
  riser:'<path d="M4 19.5C8 19.5 12 15 15.5 8"/><path d="M15.8 3.8v5h-5"/><path d="M4 21h16" opacity=".45"/>',
  boom:'<path d="m12 3 1.8 5.2L19 6.5l-3.4 4.2 5 .8-4.9 2 3 4.1-5.3-1.1L12 21.5l-1.4-5-5.3 1.1 3-4.1-4.9-2 5-.8L5 6.5l5.2 1.7Z"/>',
  swipe:'<path d="M4 7.5h13M4 12h16M4 16.5h10"/><path d="m16.5 4.5 3.5 3-3.5 3"/>',
- gate:'<path d="M4 20V9M9.5 20V5M15 20v-8M20.5 20V7" stroke-width="2.2"/><path d="M2.5 13.5h19" stroke-dasharray="2.4 2.6"/>'
+ gate:'<path d="M4 20V9M9.5 20V5M15 20v-8M20.5 20V7" stroke-width="2.2"/><path d="M2.5 13.5h19" stroke-dasharray="2.4 2.6"/>',
+ histogram:'<path d="M4 20.5h16.5" stroke-width="2.2"/><path d="M6.5 20.5v-6M10.5 20.5V8M14.5 20.5v-9.5M18.5 20.5v-4" stroke-width="2.6"/>',
+ thermometer:'<path d="M10 4.5a2 2 0 0 1 4 0v8.6a4.5 4.5 0 1 1-4 0Z"/><circle cx="12" cy="17.5" r="2" fill="currentColor" stroke="none"/><path d="M12 15.5V8"/>',
+ cube:'<path d="m12 3 8.5 4.7v9.6L12 22l-8.5-4.7V7.7Z"/><path d="m3.5 7.7 8.5 4.6 8.5-4.6M12 12.3V22"/>',
+ match:'<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5" opacity=".55"/>',
+ aperture:'<circle cx="12" cy="12" r="9"/><path d="m14.5 8 3.2-1.8M9 9.5 6.8 6.3M8 14.5 4.8 16.3M15 14.5l2.2 3.2M9.5 16h5M14.5 8h-5" opacity=".8"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -1731,6 +1736,350 @@ var SFX=[
 function sfxById(id){for(var i=0;i<SFX.length;i++)if(SFX[i].id===id)return SFX[i];return null;}
 
 
+/* ================= COLOUR GRADE (Day 12) =================
+   Per-clip grade: 8 built-in looks + imported .cube LUTs, manual
+   exposure/contrast/saturation/vibrance/temperature/tint/shadows/
+   highlights/fade, 8-range HSL, auto-enhance (histogram stretch +
+   gray-world cast fix) and match-colour (Reinhard mean/std transfer).
+   Everything bakes into ONE 33^3 LUT, so preview and both export
+   engines apply the identical transform (WebGL in the app, CPU
+   fallback here). Pure maths only; storage/rendering live in app.js. */
+var HSL_RANGES=[
+ {id:'red',name:'Reds',center:0,color:'#f43f5e'},
+ {id:'orange',name:'Oranges',center:30,color:'#fb923c'},
+ {id:'yellow',name:'Yellows',center:58,color:'#facc15'},
+ {id:'green',name:'Greens',center:128,color:'#4ade80'},
+ {id:'cyan',name:'Cyans',center:186,color:'#22d3ee'},
+ {id:'blue',name:'Blues',center:224,color:'#60a5fa'},
+ {id:'purple',name:'Purples',center:272,color:'#a78bfa'},
+ {id:'magenta',name:'Magentas',center:318,color:'#f472b6'}];
+/* Look params: contrast (slope-1), lift (black point), gamma,
+   sat (multiplier-1), temp/tint (-1..1), mono (0..1), split-tone
+   shadow/highlight RGB offsets + strength. */
+var LOOKS=[
+ {id:'blockbuster',name:'Blockbuster',desc:'Teal shadows, orange skin, cinema contrast',
+  swatch:['#0f766e','#f59e0b'],contrast:.22,lift:.012,gamma:1,sat:.16,temp:.06,tint:0,mono:0,
+  shadow:[-.045,.028,.052],high:[.055,.018,-.045],split:1},
+ {id:'golden',name:'Golden Hour',desc:'Warm sunset glow, soft highlights',
+  swatch:['#f59e0b','#f43f5e'],contrast:.06,lift:.03,gamma:.96,sat:.14,temp:.42,tint:.05,mono:0,
+  shadow:[.035,.008,-.04],high:[.06,.025,-.05],split:.9},
+ {id:'tropical',name:'Tropical Punch',desc:'Loud greens and blues, holiday energy',
+  swatch:['#22c55e','#06b6d4'],contrast:.14,lift:0,gamma:1,sat:.42,temp:.05,tint:-.04,mono:0,
+  shadow:[-.02,.03,.02],high:[.01,.02,.03],split:.6},
+ {id:'faded-film',name:'Faded Film',desc:'Lifted blacks, muted colour, old photo',
+  swatch:['#d6c7a8','#8a7a5f'],contrast:-.14,lift:.11,gamma:1.02,sat:-.34,temp:.2,tint:.03,mono:0,
+  shadow:[.04,.025,-.015],high:[.03,.02,-.01],split:.7},
+ {id:'silver-mono',name:'Silver Mono',desc:'Black and white with silver contrast',
+  swatch:['#e5e7eb','#374151'],contrast:.3,lift:.015,gamma:.98,sat:0,temp:0,tint:0,mono:1,
+  shadow:[-.01,0,.018],high:[.012,.008,0],split:.55},
+ {id:'pastel',name:'Pastel Dream',desc:'Soft, bright, pink and cyan air',
+  swatch:['#f9a8d4','#67e8f9'],contrast:-.2,lift:.07,gamma:.94,sat:-.12,temp:.04,tint:.1,mono:0,
+  shadow:[.03,-.005,.045],high:[.045,.005,.03],split:.85},
+ {id:'night-city',name:'Night City',desc:'Cool shadows, neon saturation',
+  swatch:['#1e3a8a','#d946ef'],contrast:.26,lift:-.01,gamma:1.04,sat:.3,temp:-.3,tint:.14,mono:0,
+  shadow:[-.03,-.005,.065],high:[.035,-.01,.05],split:1},
+ {id:'desert',name:'Desert Matte',desc:'Dry warm matte, dusty highlights',
+  swatch:['#e7c08a','#9a6a3f'],contrast:-.05,lift:.055,gamma:1,sat:-.08,temp:.34,tint:-.02,mono:0,
+  shadow:[.045,.02,-.03],high:[.05,.03,-.035],split:.8}];
+function lookById(id){for(var i=0;i<LOOKS.length;i++)if(LOOKS[i].id===id)return LOOKS[i];return null;}
+function defaultGrade(){
+ var hsl={};HSL_RANGES.forEach(function(r){hsl[r.id]={h:0,s:0,l:0};});
+ return{look:'none',lutId:null,lutName:'',amount:1,exposure:0,contrast:0,
+  saturation:0,vibrance:0,temp:0,tint:0,shadows:0,highlights:0,fade:0,
+  hsl:hsl,match:null,auto:null};}
+function gradeNum(v,lo,hi){v=+v;return isFinite(v)?clamp(v,lo,hi):0;}
+function normalizeGrade(item){
+ var gradeKeys=['look','hsl','match','exposure','contrast','saturation',
+  'vibrance','temp','tint','shadows','highlights','fade','amount'];
+ var g=(item&&item.grade&&typeof item.grade==='object')?item.grade:
+  (item&&typeof item==='object'&&gradeKeys.some(function(k){return k in item;})
+   ?item:{});
+ var d=defaultGrade();
+ d.look=(g.look==='custom'&&g.lutId)?'custom':(lookById(g.look)?g.look:'none');
+ d.lutId=g.lutId?String(g.lutId):null;
+ d.lutName=typeof g.lutName==='string'?g.lutName.slice(0,80):'';
+ if(d.look!=='custom'){d.lutId=null;d.lutName='';}
+ d.amount=gradeNum(g.amount==null?1:g.amount,0,1);
+ ['exposure','contrast','saturation','vibrance','temp','tint','shadows',
+  'highlights','fade'].forEach(function(k){d[k]=gradeNum(g[k],-100,100);});
+ if(g.hsl&&typeof g.hsl==='object')HSL_RANGES.forEach(function(r){
+  var v=g.hsl[r.id]||{};d.hsl[r.id]={h:gradeNum(v.h,-100,100),
+   s:gradeNum(v.s,-100,100),l:gradeNum(v.l,-100,100)};});
+ if(g.match&&Array.isArray(g.match.gain)&&Array.isArray(g.match.offset)){
+  d.match={refId:g.match.refId?String(g.match.refId):null,
+   refName:typeof g.match.refName==='string'?g.match.refName.slice(0,60):'',
+   gain:[0,1,2].map(function(i){return gradeNum(g.match.gain[i]==null?1:g.match.gain[i],.4,2.2);}),
+   offset:[0,1,2].map(function(i){return gradeNum(g.match.offset[i],-.45,.45);}),
+   amount:gradeNum(g.match.amount==null?1:g.match.amount,0,1)};}
+ if(g.auto&&typeof g.auto==='object')
+  d.auto={label:typeof g.auto.label==='string'?g.auto.label.slice(0,120):''};
+ return d;}
+function gradeActive(item){
+ var g=normalizeGrade(item);
+ if(g.look!=='none'&&g.amount>.001)return true;
+ if(g.match&&g.match.amount>.001)return true;
+ var keys=['exposure','contrast','saturation','vibrance','temp','tint',
+  'shadows','highlights','fade'];
+ for(var i=0;i<keys.length;i++)if(Math.abs(g[keys[i]])>.01)return true;
+ return HSL_RANGES.some(function(r){var v=g.hsl[r.id];
+  return Math.abs(v.h)>.01||Math.abs(v.s)>.01||Math.abs(v.l)>.01;});}
+function rgbToHsl(r,g,b){
+ var mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,d=mx-mn,h=0,s=0;
+ if(d>1e-9){s=l>.5?d/(2-mx-mn):d/(mx+mn);
+  if(mx===r)h=((g-b)/d+(g<b?6:0))*60;
+  else if(mx===g)h=((b-r)/d+2)*60;
+  else h=((r-g)/d+4)*60;}
+ return[h,s,l];}
+function hslToRgb(h,s,l){
+ h=((h%360)+360)%360/360;
+ if(s<=1e-9)return[l,l,l];
+ var q=l<.5?l*(1+s):l+s-l*s,p=2*l-q;
+ function f(t){if(t<0)t+=1;if(t>1)t-=1;
+  if(t<1/6)return p+(q-p)*6*t;
+  if(t<1/2)return q;
+  if(t<2/3)return p+(q-p)*(2/3-t)*6;
+  return p;}
+ return[f(h+1/3),f(h),f(h-1/3)];}
+function luma(r,g,b){return .2126*r+.7152*g+.0722*b;}
+/* One built-in look on normalized RGB. */
+function applyLook(look,r,g,b){
+ var y=luma(r,g,b),c=[r,g,b],i;
+ if(look.temp||look.tint){
+  c[0]*=1+look.temp*.14+look.tint*.03;
+  c[1]*=1+look.temp*.03-look.tint*.1;
+  c[2]*=1-look.temp*.14+look.tint*.03;}
+ y=luma(c[0],c[1],c[2]);
+ var satF=1+look.sat;
+ for(i=0;i<3;i++)c[i]=y+(c[i]-y)*satF;
+ if(look.mono){y=luma(c[0],c[1],c[2]);
+  for(i=0;i<3;i++)c[i]+=(y-c[i])*look.mono;}
+ for(i=0;i<3;i++){
+  var v=clamp(c[i],0,1.5);
+  v=Math.pow(Math.max(0,v),look.gamma||1);
+  v=(v-.5)*(1+look.contrast)+.5;
+  v=v*(1-look.lift)+look.lift;
+  c[i]=v;}
+ y=clamp(luma(c[0],c[1],c[2]),0,1);
+ var sw=(1-y)*(1-y)*look.split,hw=y*y*look.split;
+ for(i=0;i<3;i++)c[i]+=look.shadow[i]*sw+look.high[i]*hw;
+ return[clamp(c[0],0,1),clamp(c[1],0,1),clamp(c[2],0,1)];}
+/* Trilinear sample of a 3D LUT in .cube order (red fastest).
+   data values are scaled by `scale` (255 for byte LUTs, 1 for float). */
+function sampleLut(data,size,r,g,b,scale){
+ scale=scale||255;
+ var n=size-1;
+ var x=clamp(r,0,1)*n,y=clamp(g,0,1)*n,z=clamp(b,0,1)*n;
+ var x0=Math.min(Math.floor(x),n-1),y0=Math.min(Math.floor(y),n-1),
+     z0=Math.min(Math.floor(z),n-1);
+ var fx=x-x0,fy=y-y0,fz=z-z0,out=[0,0,0];
+ for(var dz=0;dz<2;dz++)for(var dy=0;dy<2;dy++)for(var dx=0;dx<2;dx++){
+  var w=(dx?fx:1-fx)*(dy?fy:1-fy)*(dz?fz:1-fz);
+  if(!w)continue;
+  var idx=(((z0+dz)*size+(y0+dy))*size+(x0+dx))*3;
+  out[0]+=data[idx]*w;out[1]+=data[idx+1]*w;out[2]+=data[idx+2]*w;}
+ return[out[0]/scale,out[1]/scale,out[2]/scale];}
+/* Full grade on normalized RGB. lut (optional) is the imported LUT
+   {data,size,scale,domainMin,domainMax} used when look==='custom'. */
+function prepareGrade(grade,lut){
+ var gr=normalizeGrade(grade);
+ return{gr:gr,lut:lut,look:lookById(gr.look),
+  hslTouched:HSL_RANGES.some(function(rr){var v=gr.hsl[rr.id];
+   return !!(v.h||v.s||v.l);})};}
+function applyGradeRgb(r,g,b,grade,lut){
+ return applyGradePrepared(r,g,b,prepareGrade(grade,lut));}
+function applyGradePrepared(r,g,b,prep){
+ var gr=prep.gr,lut=prep.lut,c=[r,g,b],i,y;
+ if(gr.match&&gr.match.amount>0){var a=gr.match.amount;
+  for(i=0;i<3;i++)c[i]=c[i]*(1-a+a*gr.match.gain[i])+a*gr.match.offset[i];}
+ if(gr.exposure){var ev=Math.pow(2,gr.exposure/100);
+  for(i=0;i<3;i++)c[i]*=ev;}
+ if(gr.temp||gr.tint){var t=gr.temp/100,tn=gr.tint/100;
+  c[0]*=1+t*.18+tn*.05;c[1]*=1+t*.04-tn*.14;c[2]*=1-t*.18+tn*.05;}
+ if(gr.shadows||gr.highlights){
+  y=clamp(luma(c[0],c[1],c[2]),0,1);
+  var add=gr.shadows/100*.2*(1-y)*(1-y)+gr.highlights/100*.2*y*y;
+  for(i=0;i<3;i++)c[i]+=add;}
+ if(gr.contrast){var cf=1+gr.contrast/100*.85;
+  for(i=0;i<3;i++)c[i]=(c[i]-.5)*cf+.5;}
+ if(gr.fade){var fd=gr.fade/100;
+  for(i=0;i<3;i++)c[i]=c[i]*(1-fd*.28)+fd*.13;}
+ if(gr.saturation||gr.vibrance){
+  y=luma(c[0],c[1],c[2]);
+  var spread=Math.max(c[0],c[1],c[2])-Math.min(c[0],c[1],c[2]);
+  var sf=1+gr.saturation/100+gr.vibrance/100*(1-clamp(spread,0,1));
+  for(i=0;i<3;i++)c[i]=y+(c[i]-y)*sf;}
+ if(prep.hslTouched){
+  var hsl=rgbToHsl(clamp(c[0],0,1),clamp(c[1],0,1),clamp(c[2],0,1));
+  var dh=0,sMul=1,dl=0,greyGuard=clamp(hsl[1]*2.4,0,1);
+  HSL_RANGES.forEach(function(rr){var v=gr.hsl[rr.id];
+   if(!v.h&&!v.s&&!v.l)return;
+   var dist=Math.abs(((hsl[0]-rr.center+540)%360)-180);
+   var w=clamp(1-dist/52,0,1)*greyGuard;
+   if(!w)return;
+   dh+=v.h/100*32*w;sMul*=1+v.s/100*w;dl+=v.l/100*.2*w;});
+  c=hslToRgb(hsl[0]+dh,clamp(hsl[1]*sMul,0,1),clamp(hsl[2]+dl,0,1));}
+ for(i=0;i<3;i++)c[i]=clamp(c[i],0,1);
+ if(gr.look!=='none'&&gr.amount>0){
+  var looked=null;
+  if(gr.look==='custom'&&lut&&lut.data&&lut.size>=2){
+   var dMin=lut.domainMin||[0,0,0],dMax=lut.domainMax||[1,1,1];
+   looked=sampleLut(lut.data,lut.size,
+    (c[0]-dMin[0])/Math.max(1e-6,dMax[0]-dMin[0]),
+    (c[1]-dMin[1])/Math.max(1e-6,dMax[1]-dMin[1]),
+    (c[2]-dMin[2])/Math.max(1e-6,dMax[2]-dMin[2]),lut.scale);}
+  else if(prep.look)looked=applyLook(prep.look,c[0],c[1],c[2]);
+  if(looked)for(i=0;i<3;i++)
+   c[i]=clamp(c[i]+(looked[i]-c[i])*gr.amount,0,1);}
+ return c;}
+/* Bake the whole grade into a byte LUT (.cube order). Returns null
+   when the grade does nothing, so callers can skip the pipeline. */
+function bakeGradeLut(grade,lut,size){
+ if(!gradeActive(grade))return null;
+ size=size||33;
+ var out=new Uint8ClampedArray(size*size*size*3),n=size-1,idx=0;
+ var prep=prepareGrade(grade,lut);
+ for(var bi=0;bi<size;bi++)for(var gi=0;gi<size;gi++)for(var ri=0;ri<size;ri++){
+  var c=applyGradePrepared(ri/n,gi/n,bi/n,prep);
+  out[idx++]=Math.round(clamp(c[0],0,1)*255);
+  out[idx++]=Math.round(clamp(c[1],0,1)*255);
+  out[idx++]=Math.round(clamp(c[2],0,1)*255);}
+ return{data:out,size:size};}
+/* Apply a baked byte LUT to RGBA pixels in place (alpha untouched). */
+function applyLutToPixels(pixels,lut){
+ if(!lut)return pixels;
+ for(var i=0;i<pixels.length;i+=4){
+  var c=sampleLut(lut.data,lut.size,
+   pixels[i]/255,pixels[i+1]/255,pixels[i+2]/255,255);
+  pixels[i]=Math.round(clamp(c[0],0,1)*255);
+  pixels[i+1]=Math.round(clamp(c[1],0,1)*255);
+  pixels[i+2]=Math.round(clamp(c[2],0,1)*255);}
+ return pixels;}
+/* Parse an Adobe .cube 3D LUT. Throws Error with a plain message. */
+function parseCube(text){
+ if(typeof text!=='string'||!text.trim())
+  throw new Error('That file is empty.');
+ var size=0,title='',dMin=[0,0,0],dMax=[1,1,1],vals=[];
+ var lines=text.split(/\r?\n/);
+ for(var li=0;li<lines.length;li++){
+  var line=lines[li].trim();
+  if(!line||line[0]==='#')continue;
+  var up=line.toUpperCase();
+  if(up.indexOf('TITLE')===0){
+   var m=line.match(/"([^"]*)"/);title=m?m[1]:line.slice(5).trim();continue;}
+  if(up.indexOf('LUT_1D_SIZE')===0)
+   throw new Error('That is a 1D LUT — CutLab needs a 3D .cube LUT.');
+  if(up.indexOf('LUT_3D_SIZE')===0){
+   size=parseInt(line.split(/\s+/)[1],10);continue;}
+  if(up.indexOf('DOMAIN_MIN')===0){
+   dMin=line.split(/\s+/).slice(1,4).map(Number);continue;}
+  if(up.indexOf('DOMAIN_MAX')===0){
+   dMax=line.split(/\s+/).slice(1,4).map(Number);continue;}
+  if(/^[A-Za-z_]/.test(line))continue; /* unknown keyword: skip */
+  var parts=line.split(/\s+/).map(Number);
+  if(parts.length<3||parts.some(function(v){return !isFinite(v);}))
+   throw new Error('Could not read a colour row: "'+line.slice(0,40)+'"');
+  vals.push(parts[0],parts[1],parts[2]);}
+ if(!size||size<2)
+  throw new Error('No LUT_3D_SIZE found — is that a 3D .cube file?');
+ if(size>64)
+  throw new Error('That LUT is '+size+'^3 — CutLab caps imports at 64^3.');
+ var need=size*size*size*3;
+ if(vals.length<need)
+  throw new Error('LUT is incomplete: expected '+(need/3)+' rows, found '+(vals.length/3)+'.');
+ return{title:title||'',size:size,
+  data:Float32Array.from(vals.slice(0,need)),
+  domainMin:dMin,domainMax:dMax};}
+function lutFloatToBytes(data){
+ var out=new Uint8ClampedArray(data.length);
+ for(var i=0;i<data.length;i++)out[i]=Math.round(clamp(data[i],0,1)*255);
+ return out;}
+/* Downsample a byte LUT (imports cap at 33^3 for storage + speed). */
+function resampleLut(data,size,newSize){
+ if(size<=newSize)return{data:data,size:size};
+ var out=new Uint8ClampedArray(newSize*newSize*newSize*3),n=newSize-1,idx=0;
+ for(var bi=0;bi<newSize;bi++)for(var gi=0;gi<newSize;gi++)for(var ri=0;ri<newSize;ri++){
+  var c=sampleLut(data,size,ri/n,gi/n,bi/n,255);
+  out[idx++]=Math.round(clamp(c[0],0,1)*255);
+  out[idx++]=Math.round(clamp(c[1],0,1)*255);
+  out[idx++]=Math.round(clamp(c[2],0,1)*255);}
+ return{data:out,size:newSize};}
+/* Frame statistics from RGBA pixels (alpha ignored). */
+function frameStats(pixels){
+ var count=0,sum=[0,0,0],sumSq=[0,0,0],satSum=0,clipS=0,clipH=0;
+ var hist=new Array(256).fill(0);
+ for(var i=0;i<pixels.length;i+=4){
+  var r=pixels[i]/255,g=pixels[i+1]/255,b=pixels[i+2]/255;
+  var y=luma(r,g,b);
+  sum[0]+=r;sum[1]+=g;sum[2]+=b;
+  sumSq[0]+=r*r;sumSq[1]+=g*g;sumSq[2]+=b*b;
+  var mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+  satSum+=mx>1e-6?(mx-mn)/mx:0;
+  if(y<.02)clipS++;if(y>.98)clipH++;
+  hist[Math.min(255,Math.floor(y*256))]++;
+  count++;}
+ if(!count)return{count:0,mean:[0,0,0],std:[0,0,0],lumaMean:0,satMean:0,
+  p1:0,p50:0,p99:1,clipShadow:0,clipHigh:0};
+ var mean=sum.map(function(s){return s/count;});
+ var std=sumSq.map(function(s,i){
+  return Math.sqrt(Math.max(0,s/count-mean[i]*mean[i]));});
+ function pct(p){var target=count*p,acc=0;
+  for(var k=0;k<256;k++){acc+=hist[k];if(acc>=target)return k/255;}
+  return 1;}
+ return{count:count,mean:mean,std:std,
+  lumaMean:luma(mean[0],mean[1],mean[2]),satMean:satSum/count,
+  p1:pct(.01),p50:pct(.5),p99:pct(.99),
+  clipShadow:clipS/count,clipHigh:clipH/count};}
+/* RGB + luma histogram bins (normalized 0..1 by the tallest bin). */
+function histogramBins(pixels,bins){
+ bins=bins||64;
+ var r=new Array(bins).fill(0),g=new Array(bins).fill(0),
+     b=new Array(bins).fill(0),y=new Array(bins).fill(0),count=0;
+ for(var i=0;i<pixels.length;i+=4){
+  r[Math.min(bins-1,Math.floor(pixels[i]/256*bins))]++;
+  g[Math.min(bins-1,Math.floor(pixels[i+1]/256*bins))]++;
+  b[Math.min(bins-1,Math.floor(pixels[i+2]/256*bins))]++;
+  var lum=luma(pixels[i],pixels[i+1],pixels[i+2]);
+  y[Math.min(bins-1,Math.floor(lum/256*bins))]++;
+  count++;}
+ var peak=Math.max(1,Math.max.apply(null,r.concat(g,b,y)));
+ function norm(a){return a.map(function(v){return v/peak;});}
+ return{bins:bins,r:norm(r),g:norm(g),b:norm(b),y:norm(y),count:count};}
+/* Auto-enhance: histogram stretch + exposure to a sane mean +
+   gray-world cast fix + saturation toward a natural level.
+   strength 0..1 scales every move (Gentle/Balanced/Strong in UI). */
+function autoEnhance(stats,strength){
+ var s=strength==null?.75:clamp(strength,0,1);
+ var range=Math.max(.05,stats.p99-stats.p1);
+ var contrast=clamp((.94-range)*95,-8,52);
+ var exposure=clamp(Math.log2(.46/Math.max(.03,stats.lumaMean))*52,-46,46);
+ var saturation=clamp((.34-stats.satMean)*95,-18,42);
+ var temp=clamp((stats.mean[2]-stats.mean[0])*170,-42,42);
+ var tint=clamp((stats.mean[1]-(stats.mean[0]+stats.mean[2])/2)*170,-36,36);
+ var shadows=stats.p50<.4?clamp((.42-stats.p50)*70,0,34):0;
+ var highlights=stats.clipHigh>.02?-clamp(stats.clipHigh*300,8,38):0;
+ function sc(v){return Math.round(clamp(v*s,-100,100));}
+ var out={exposure:sc(exposure),contrast:sc(contrast),
+  saturation:sc(saturation),temp:sc(temp),tint:sc(tint),
+  shadows:sc(shadows),highlights:sc(highlights)};
+ var bits=[];
+ if(Math.abs(out.exposure)>=4)bits.push(out.exposure>0?'brightened':'darkened');
+ if(out.contrast>=4)bits.push('contrast stretched');
+ if(out.saturation>=4)bits.push('colour lifted');
+ if(Math.abs(out.temp)>=4)bits.push(out.temp>0?'warmed up':'cooled down');
+ if(Math.abs(out.tint)>=4)bits.push(out.tint>0?'green cast removed':'magenta cast removed');
+ if(out.shadows>=4)bits.push('shadows opened');
+ if(out.highlights<=-4)bits.push('highlights protected');
+ out.label=bits.length?bits.join(', '):'already balanced — tiny nudge only';
+ return out;}
+/* Reinhard match: per-channel gain/offset taking src stats to ref. */
+function matchColour(src,ref){
+ var gain=[0,1,2].map(function(i){
+  return clamp(ref.std[i]/Math.max(.015,src.std[i]),.55,1.8);});
+ var offset=[0,1,2].map(function(i){
+  return clamp(ref.mean[i]-gain[i]*src.mean[i],-.35,.35);});
+ return{gain:gain,offset:offset};}
+
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
@@ -1793,5 +2142,14 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  EQ_PRESETS:EQ_PRESETS,eqPreset:eqPreset,gateEnvelope:gateEnvelope,
  gateGainAt:gateGainAt,defaultItemFx:defaultItemFx,
  normalizeItemFx:normalizeItemFx,itemFxActive:itemFxActive,
- SFX:SFX,sfxById:sfxById};
+ SFX:SFX,sfxById:sfxById,
+ HSL_RANGES:HSL_RANGES,LOOKS:LOOKS,lookById:lookById,
+ defaultGrade:defaultGrade,normalizeGrade:normalizeGrade,
+ gradeActive:gradeActive,rgbToHsl:rgbToHsl,hslToRgb:hslToRgb,
+ applyLook:applyLook,sampleLut:sampleLut,applyGradeRgb:applyGradeRgb,
+ bakeGradeLut:bakeGradeLut,applyLutToPixels:applyLutToPixels,
+ parseCube:parseCube,lutFloatToBytes:lutFloatToBytes,
+ resampleLut:resampleLut,frameStats:frameStats,
+ histogramBins:histogramBins,autoEnhance:autoEnhance,
+ matchColour:matchColour};
 });

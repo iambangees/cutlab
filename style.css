@@ -388,3 +388,36 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 @media (prefers-reduced-motion:reduce){.tabpage.on{animation:none}}
 .sfxPlay span{flex:1;min-width:0}
 @media (max-width:480px){.sfxPlay small{display:none}.sfxPlay{padding:8px 8px;gap:6px}.sfxPlay span{font-size:12.5px}}
+
+/* Day 12: colour grade */
+#colourPanel:empty{display:none}
+.colourCard{display:flex;flex-direction:column;gap:11px;background:linear-gradient(165deg,#2a1830,#14141f 58%);border:1px solid var(--line);border-radius:16px;padding:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.colourCard .propHead{margin-top:2px}
+.gradeBadge{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#7ee2a8;background:rgba(74,222,128,.13);border:1px solid rgba(74,222,128,.4);padding:2px 8px;border-radius:20px}
+.gradeClipName{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.lookGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.lookCard{position:relative;height:74px;border-radius:12px;border:2px solid var(--line);overflow:hidden;cursor:pointer;padding:0;background:#181828;transition:border-color .15s,transform .1s}
+.lookCard:hover{transform:translateY(-1px)}
+.lookThumb{position:absolute;inset:0;background-size:cover;background-position:center}
+.lookName{position:absolute;left:7px;right:4px;bottom:5px;font-size:11.5px;font-weight:700;color:#fff;text-align:left;text-shadow:0 1px 5px rgba(0,0,0,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lookCard.on{border-color:var(--accent2);box-shadow:0 0 0 2px rgba(255,77,141,.4)}
+#histCanvas{width:100%;height:92px;border-radius:11px;background:#0d0d16;border:1px solid var(--lineSoft)}
+#histStats:empty{display:none}
+.lutList{display:flex;flex-direction:column;gap:7px}
+.lutRow{display:flex;align-items:center;gap:9px;background:#171726;border:1px solid var(--lineSoft);border-radius:11px;padding:8px 10px}
+.lutRow .ic{color:#f9a8d4;flex:none}
+.lutRow .slotInfo{flex:1;min-width:0}
+.lutRow b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lutRow small{color:var(--muted);font-size:11px}
+.lutRow button{flex:none;min-height:40px}
+#autoEnhanceBtn{background:linear-gradient(135deg,#db2777,#7c3aed);box-shadow:0 6px 20px rgba(219,39,119,.32)}
+#matchBtn{background:linear-gradient(135deg,#0ea5e9,#6366f1);box-shadow:0 6px 20px rgba(14,165,233,.3)}
+#matchRef{width:100%;margin-top:5px;min-height:42px}
+.hslRanges{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.hslRanges button{position:relative;min-height:40px;padding:7px 4px;font-size:11.5px;font-weight:700;gap:5px}
+.hslRanges button.on{background:var(--accent);border-color:var(--accent);box-shadow:0 4px 14px rgba(124,92,255,.4)}
+.hslDot{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.55);flex:none;vertical-align:-1px}
+.hslTouched{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:#ffd23f;box-shadow:0 0 6px rgba(255,210,63,.8)}
+.colourCard select{background:#14141f;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+@media(max-width:480px){.lookGrid{grid-template-columns:repeat(3,1fr)}.lookCard{height:66px}.hslRanges{grid-template-columns:repeat(4,1fr)}}
+@media (prefers-reduced-motion:reduce){.lookCard{transition:none}}
