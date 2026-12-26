@@ -247,6 +247,21 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   real export still green).
 - **Day 12 — Colour.** LUT (.cube) import + 8 built-in looks, HSL sliders, histogram,
   auto-enhance (histogram stretch), match-colour between clips (mean/std transfer).
+  ✅ **Done 2026-12-26.** Filters tab colour grade: 8 looks (Blockbuster/Golden Hour/
+  Tropical Punch/Faded Film/Silver Mono/Pastel Dream/Night City/Desert Matte) previewed
+  on the clip's own frame + amount slider, .cube 3D LUT import (parse/validate, capped
+  33^3, stored on-device in IndexedDB, apply/delete list, missing-LUT warning), live
+  RGB/brightness histogram with before/after + clipping markers + stats, auto-enhance
+  (histogram stretch + exposure + gray-world cast fix, Gentle/Balanced/Strong, labelled
+  what it did), match-colour to any other clip (Reinhard mean/std, amount slider),
+  9 adjust sliders (exposure/contrast/saturation/vibrance/temperature/tint/shadows/
+  highlights/fade), HSL for 8 colour families (hue/saturation/lightness, grey-safe),
+  apply-grade-to-all + reset, overlay look picker. Whole grade bakes into one 33^3 LUT
+  applied via WebGL atlas (CPU fallback capped 720px), so preview/cover/both exports
+  match; sample Sunset clip demos Golden Hour. Verified: 295/295 unit + 194/194 browser
+  (look pixel-desaturation proof, histogram painted, auto/match on real frames, .cube
+  file-chooser import, apply-all/reset, overlay look, no-emoji colour scan, 360px no
+  overflow, real export with grade still green).
 - **Day 13 — Speed ramp + reverse + freeze.** Curve-based speed (slow-mo sections), reverse
   clip, freeze frame, boomerang loop. Frame interpolation explicitly out of scope.
 - **Day 14 — Hardening + delight.** Proxy preview for 4K, OPFS streaming export, project

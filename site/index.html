@@ -40,7 +40,7 @@
    <button data-tab="text" title="Text and styles"><span data-icon="type"></span><span>Text</span></button>
    <button data-tab="sticker" title="Stickers"><span data-icon="sticker"></span><span>Stickers</span></button>
    <button data-tab="audio" title="Audio"><span data-icon="music"></span><span>Audio</span></button>
-   <button data-tab="filter" title="Filters"><span data-icon="palette"></span><span>Filters</span></button>
+   <button data-tab="filter" title="Filters and colour grade"><span data-icon="palette"></span><span>Filters</span></button>
    <button data-tab="clip" title="Clip settings"><span data-icon="sliders"></span><span>Clip</span></button>
    <button data-tab="tools" title="Magic tools"><span data-icon="wand"></span><span>Tools</span></button>
   </nav>
@@ -89,9 +89,12 @@
     <div id="sfxPanel"></div>
    </div>
    <div class="tabpage" id="tab-filter">
+    <div class="propHead"><span data-icon="palette" data-icon-size="15"></span>Filter presets</div>
     <div id="presetGrid"></div>
+    <div class="propHead"><span data-icon="sliders" data-icon-size="15"></span>Basic</div>
     <div class="sliders" id="adjSliders"></div>
-    <p class="note">Applies to the selected clip.</p>
+    <p class="note">Filter preset and Basic apply to the selected clip, on top of its colour grade below.</p>
+    <div id="colourPanel"></div>
    </div>
    <div class="tabpage" id="tab-clip">
     <div id="clipProps" class="props"></div>
@@ -217,7 +220,7 @@
  </section>
 </main>
 <footer><a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees →</a>
-<span class="note">Audio polish ducks music under your voice, cleans tone with EQ and a noise gate, normalises loudness, and drops in generated sound effects. Templates give you a finished shape — talking head, product ad, lyrics, photo story, meme, business promo — swap your media into the labelled slots and export, or save your own edit as a template. Overlay track puts a second video over the first (reaction, duet, split screen) with layouts, shapes and blend modes. Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
+<span class="note">Colour grade gives every clip 8 looks, imported .cube LUTs, HSL per colour family, a live histogram, auto-enhance and match-colour between clips — baked into preview and export. Audio polish ducks music under your voice, cleans tone with EQ and a noise gate, normalises loudness, and drops in generated sound effects. Templates give you a finished shape — talking head, product ad, lyrics, photo story, meme, business promo — swap your media into the labelled slots and export, or save your own edit as a template. Overlay track puts a second video over the first (reaction, duet, split screen) with layouts, shapes and blend modes. Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
 
 <div id="modal" hidden><div class="sheet">
  <h3 id="modalTitle">Export</h3><div id="modalBody"></div>

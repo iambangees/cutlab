@@ -5,6 +5,24 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Colour grade
+
+The Filters tab now grades like a real editor. Eight **looks**
+(Blockbuster, Golden Hour, Tropical Punch, Faded Film, Silver Mono,
+Pastel Dream, Night City, Desert Matte) preview on your own frame with
+an amount slider, and you can **import .cube LUTs** — stored on the
+device, applied to clips and overlays. A live **histogram** (RGB or
+brightness, before/after, clipping markers) shows what the grade is
+doing. **Auto-enhance** reads the frame and fixes exposure, contrast
+and colour cast at Gentle/Balanced/Strong. **Match colour** copies
+another clip's brightness and balance onto the selected one when two
+takes were shot in different light. Manual control goes deep:
+exposure, contrast, saturation, vibrance, temperature, tint, shadows,
+highlights and fade, plus **HSL per colour family** (push the greens,
+protect the skin). The whole grade bakes into one LUT applied through
+WebGL, so preview, cover picker and both export engines match exactly;
+apply it to every clip in one tap.
+
 ## Audio polish
 
 The Audio tab now polishes sound. **Auto-duck** listens to your clips for

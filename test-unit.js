@@ -678,4 +678,98 @@ ok('SFX library: 12 generated effects with icons',H.SFX.length===12&&
  new Set(H.SFX.map(f=>f.id)).size===12);
 
 
+
+/* Day 12: colour grade */
+ok('8 built-in looks with swatches + icons',H.LOOKS.length===8&&
+ new Set(H.LOOKS.map(l=>l.id)).size===8&&
+ H.LOOKS.every(l=>l.swatch.length===2&&l.desc.length>8)&&
+ ['histogram','thermometer','cube','match','aperture'].every(n=>H.ICONS[n]));
+ok('grade defaults inactive, junk normalised',!H.gradeActive({})&&
+ H.bakeGradeLut(H.defaultGrade())===null&&
+ H.normalizeGrade({grade:{look:'nope',temp:999,amount:5}}).temp===100&&
+ H.normalizeGrade({grade:{look:'custom'}}).look==='none');
+ok('silver mono desaturates',(()=>{const c=H.applyGradeRgb(.9,.2,.1,{look:'silver-mono'});
+ return Math.abs(c[0]-c[1])<.03&&Math.abs(c[1]-c[2])<.03;})());
+ok('look amount mixes toward original',(()=>{const full=H.applyGradeRgb(.2,.4,.8,{look:'golden',amount:1});
+ const half=H.applyGradeRgb(.2,.4,.8,{look:'golden',amount:.5});
+ return half[0]>.2&&half[0]<full[0];})());
+ok('temperature warms (R up, B down)',(()=>{const c=H.applyGradeRgb(.5,.5,.5,{temp:80});
+ return c[0]>.55&&c[2]<.45;})());
+ok('exposure +100 doubles, shadows lift darks',(()=>{
+ const e=H.applyGradeRgb(.25,.25,.25,{exposure:100});
+ const sh=H.applyGradeRgb(.05,.05,.05,{shadows:100});
+ const hi=H.applyGradeRgb(.95,.95,.95,{highlights:-100});
+ return Math.abs(e[0]-.5)<.02&&sh[0]>.15&&hi[0]<.9;})());
+ok('HSL blue hue shift moves blue toward purple, grey untouched',(()=>{
+ const b=H.applyGradeRgb(0,0,1,{hsl:{blue:{h:100,s:0,l:0}}});
+ const grey=H.applyGradeRgb(.5,.5,.5,{hsl:{red:{h:100,s:100,l:50}}});
+ return b[0]>.25&&b[2]===1&&grey.every(v=>Math.abs(v-.5)<.01);})());
+ok('HSL red saturation cut greys red only',(()=>{
+ const r=H.applyGradeRgb(1,0,0,{hsl:{red:{h:0,s:-100,l:0}}});
+ const g=H.applyGradeRgb(0,1,0,{hsl:{red:{h:0,s:-100,l:0}}});
+ return r[0]<1&&r[1]>0&&g[1]===1&&g[0]===0;})());
+ok('rgb/hsl roundtrip',(()=>{const hsl=H.rgbToHsl(.2,.6,.9);
+ const rgb=H.hslToRgb(hsl[0],hsl[1],hsl[2]);
+ return rgb.every((v,i)=>Math.abs(v-[.2,.6,.9][i])<.01);})());
+ok('bake LUT 33^3 + sample matches direct grade',(()=>{
+ const grade={look:'blockbuster',temp:15,contrast:10};
+ const lut=H.bakeGradeLut(grade);
+ const via=H.sampleLut(lut.data,lut.size,.3,.55,.8,255);
+ const direct=H.applyGradeRgb(.3,.55,.8,grade);
+ return lut.size===33&&lut.data.length===33*33*33*3&&
+  via.every((v,i)=>Math.abs(v-direct[i])<.02);})());
+ok('applyLutToPixels keeps alpha',(()=>{const px=new Uint8ClampedArray([200,40,40,77]);
+ H.applyLutToPixels(px,H.bakeGradeLut({look:'silver-mono'}));
+ return px[3]===77&&Math.abs(px[0]-px[1])<12;})());
+const cubeText='TITLE "Test Warm"\n# comment\nLUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n'+
+ '0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n';
+ok('parseCube reads title/size/rows',(()=>{const p=H.parseCube(cubeText);
+ return p.title==='Test Warm'&&p.size===2&&p.data.length===24&&p.data[3]===1;})());
+ok('parseCube rejects 1D + incomplete + junk',(()=>{
+ const throws=t=>{try{H.parseCube(t);return false;}catch(e){return e.message.length>5;}};
+ return throws('LUT_1D_SIZE 4\n0 0 0')&&
+  throws('LUT_3D_SIZE 3\n0 0 0\n1 1 1')&&throws('hello world')&&throws('');})());
+ok('imported LUT applies through grade',(()=>{
+ const p=H.parseCube(cubeText.replace('1 0 0','0.5 0 0'));
+ const lut={data:H.lutFloatToBytes(p.data),size:p.size,scale:255};
+ const c=H.applyGradeRgb(1,0,0,{look:'custom',lutId:'x',amount:1},lut);
+ return Math.abs(c[0]-.5)<.03;})());
+ok('resampleLut caps 64 to 33',(()=>{
+ const big=new Uint8ClampedArray(64*64*64*3);
+ for(let i=0;i<big.length;i++)big[i]=i%256;
+ const small=H.resampleLut(big,64,33);
+ return small.size===33&&small.data.length===33*33*33*3&&
+  H.resampleLut(small.data,33,33).size===33;})());
+function solidPx(r,g,b,n){const px=new Uint8ClampedArray((n||400)*4);
+ for(let i=0;i<(n||400);i++)px.set([r,g,b,255],i*4);return px;}
+ok('frameStats mean/std/clipping',(()=>{const st=H.frameStats(solidPx(255,0,0));
+ const dark=H.frameStats(solidPx(2,2,2));
+ return Math.abs(st.mean[0]-1)<.01&&st.std[0]<.01&&dark.clipShadow===1&&
+  st.satMean>.99;})());
+ok('histogramBins normalized peaks',(()=>{const h=H.histogramBins(solidPx(200,100,50),64);
+ return h.bins===64&&Math.max(...h.r)===1&&h.count===400;})());
+ok('autoEnhance brightens + warms dark blue frame',(()=>{
+ const fix=H.autoEnhance(H.frameStats(solidPx(35,55,95,900)),.75);
+ return fix.exposure>10&&fix.temp>5&&/brightened/.test(fix.label);})());
+ok('autoEnhance strength scales moves',(()=>{
+ const st=H.frameStats(solidPx(35,55,95,900));
+ return Math.abs(H.autoEnhance(st,.45).exposure)<
+  Math.abs(H.autoEnhance(st,1).exposure);})());
+ok('autoEnhance protects blown highlights',(()=>{
+ const px=solidPx(120,120,120,1000);
+ for(let i=0;i<200;i++)px.set([255,255,255,255],i*4);
+ return H.autoEnhance(H.frameStats(px),1).highlights<0;})());
+ok('matchColour gain/offset move src mean to ref',(()=>{
+ const src={mean:[.3,.35,.4],std:[.1,.1,.1]};
+ const ref={mean:[.55,.5,.45],std:[.18,.15,.12]};
+ const m=H.matchColour(src,ref);
+ const moved=[0,1,2].map(i=>src.mean[i]*m.gain[i]+m.offset[i]);
+ return moved.every((v,i)=>Math.abs(v-ref.mean[i])<.01)&&
+  m.gain[0]>1.5;})());
+ok('match in grade shifts colour toward reference',(()=>{
+ const c=H.applyGradeRgb(.3,.35,.4,{match:{gain:[1.8,1.5,1.2],
+  offset:[.01,-.02,-.03],amount:1}});
+ return c[0]>.5&&c[2]<.47;})());
+
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

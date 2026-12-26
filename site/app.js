@@ -63,6 +63,9 @@ async function loadSample(){
  snapshot();project=blankProject('Sample — Lagos vibes');
  project.clips=[sampleClip(265,'Purple intro',3),sampleClip(18,'Sunset',3),sampleClip(160,'Mint outro',3)];
  project.clips[1].preset='vivid';
+ /* Day 12 demo: Sunset clip carries a Golden Hour grade */
+ project.clips[1].grade=Object.assign(H.defaultGrade(),
+  {look:'golden',amount:.85,temp:8});
  project.texts=[{id:H.uid(),text:'CutLab',start:.3,dur:2.4,x:.5,y:.16,size:64,color:'#ffffff',bg:false,anim:'pop',kind:'text',style:'gradient',font:'montserrat'},
   {id:H.uid(),text:'made on my phone',start:3.3,dur:2.4,x:.5,y:.85,size:40,color:'#ffe08a',bg:false,anim:'typewriter',kind:'text',style:'handwritten',font:'caveat'},
   {id:H.uid(),text:'',shape:'flame',start:6.2,dur:2.2,x:.82,y:.2,size:96,color:'#fb923c',bg:false,anim:'pop',kind:'sticker'}];
@@ -328,7 +331,7 @@ function cutoutCanvas(item,kind,srcT,w,h){
   slot.canvas.width=pw;slot.canvas.height=ph;}
  const g=slot.canvas.getContext('2d',{willReadFrequently:true});
  g.clearRect(0,0,pw,ph);
- paintRaw(g,item,kind,srcT,pw,ph);
+ paintGraded(g,item,kind,srcT,pw,ph); /* Day 12: grade before keying */
  const bg=bgOf(item);
  try{
   const img=g.getImageData(0,0,pw,ph);
@@ -359,6 +362,537 @@ function paintBgReplace(item,kind,srcT,x,y,w,h){
  paintRaw(ctx,item,kind,srcT,w,h);
  ctx.restore();}
 
+/* ---------- Day 12: colour grade ----------
+   Looks + imported .cube LUTs + HSL + auto-enhance + match-colour.
+   The whole grade bakes into one 33^3 LUT (helpers bakeGradeLut) and
+   applies through WebGL (atlas texture, trilinear) so preview, cover
+   and both export engines see the identical transform at full
+   resolution. No WebGL -> CPU pixel loop capped at 720px wide, like
+   chroma keying. Imported LUTs live in IndexedDB (kv 'luts'); clips
+   only store the lutId, so undo snapshots stay small. */
+let lutLib=[];
+async function loadLuts(){const l=await kvGet('luts');
+ lutLib=Array.isArray(l)?l.filter(r=>r&&r.id&&r.data&&r.size>=2):[];}
+async function saveLuts(){await kvSet('luts',lutLib);}
+function lutRecord(id){return lutLib.find(r=>r.id===id)||null;}
+function gradeOf(item){return H.normalizeGrade(item);}
+const bakedCache=new Map();
+function bakedFor(item){
+ const g=gradeOf(item);
+ if(!H.gradeActive(g))return null;
+ const rec=g.look==='custom'?lutRecord(g.lutId):null;
+ const key=JSON.stringify(g)+'|'+(rec?rec.id+':'+rec.size:'');
+ if(bakedCache.has(key))return bakedCache.get(key);
+ const lut=rec?{data:rec.data,size:rec.size,scale:255,
+  domainMin:rec.domainMin,domainMax:rec.domainMax}:null;
+ const baked=H.bakeGradeLut(g,lut,33);
+ if(bakedCache.size>24)bakedCache.delete(bakedCache.keys().next().value);
+ bakedCache.set(key,baked);
+ return baked;}
+const gradeSrc=document.createElement('canvas');
+const gradeCpu=document.createElement('canvas');
+let glState=null; /* null=untried, false=CPU only, object=ready */
+function initGl(){
+ if(glState!==null)return glState;
+ try{
+  const cv=document.createElement('canvas');
+  const gl=cv.getContext('webgl',{alpha:true,premultipliedAlpha:false,
+   preserveDrawingBuffer:false,antialias:false});
+  if(!gl){glState=false;return glState;}
+  const vs='attribute vec2 p;varying vec2 vUv;'+
+   'void main(){vUv=(p+1.0)/2.0;gl_Position=vec4(p,0.0,1.0);}';
+  const fsBody='varying vec2 vUv;uniform sampler2D uSrc;'+
+   'uniform sampler2D uLut;uniform float uSize;'+
+   'void main(){vec4 src=texture2D(uSrc,vUv);'+
+   'vec3 c=clamp(src.rgb,0.0,1.0);float n=uSize-1.0;'+
+   'float blue=c.b*n;float b0=floor(blue);float b1=min(b0+1.0,n);'+
+   'float bf=blue-b0;'+
+   'vec2 uv0=vec2((b0*uSize+c.r*n+0.5)/(uSize*uSize),(c.g*n+0.5)/uSize);'+
+   'vec2 uv1=vec2((b1*uSize+c.r*n+0.5)/(uSize*uSize),(c.g*n+0.5)/uSize);'+
+   'vec3 graded=mix(texture2D(uLut,uv0).rgb,texture2D(uLut,uv1).rgb,bf);'+
+   'gl_FragColor=vec4(graded,src.a);}';
+  function shader(type,src){const s=gl.createShader(type);
+   gl.shaderSource(s,src);gl.compileShader(s);
+   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('shader');
+   return s;}
+  let prog=null;
+  for(const prec of['highp','mediump']){
+   try{prog=gl.createProgram();
+    gl.attachShader(prog,shader(gl.VERTEX_SHADER,vs));
+    gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,
+     'precision '+prec+' float;'+fsBody));
+    gl.linkProgram(prog);
+    if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error('link');
+    break;}catch(e){prog=null;}}
+  if(!prog){glState=false;return glState;}
+  const buf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),
+   gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(prog,'p');
+  gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  function tex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   return t;}
+  glState={cv:cv,gl:gl,prog:prog,srcTex:tex(),lutTex:tex(),lutRef:null,
+   uSrc:gl.getUniformLocation(prog,'uSrc'),
+   uLut:gl.getUniformLocation(prog,'uLut'),
+   uSize:gl.getUniformLocation(prog,'uSize')};
+ }catch(e){glState=false;}
+ return glState;}
+function uploadLutAtlas(baked){
+ const st=glState,size=baked.size;
+ const data=new Uint8Array(size*size*size*4);
+ for(let b=0;b<size;b++)for(let g=0;g<size;g++)for(let r=0;r<size;r++){
+  const si=((b*size+g)*size+r)*3;
+  const di=(g*size*size+b*size+r)*4;
+  data[di]=baked.data[si];data[di+1]=baked.data[si+1];
+  data[di+2]=baked.data[si+2];data[di+3]=255;}
+ const gl=st.gl;
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,st.lutTex);
+ gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size*size,size,0,gl.RGBA,
+  gl.UNSIGNED_BYTE,data);
+ st.lutRef=baked;}
+/* Paint item's frame with its grade into g covering w x h.
+   Returns true when a grade was applied. */
+function paintGraded(g,item,kind,srcT,w,h){
+ const baked=bakedFor(item);
+ if(!baked){paintRaw(g,item,kind,srcT,w,h);return false;}
+ const st=initGl();
+ if(st){
+  if(gradeSrc.width!==w||gradeSrc.height!==h){
+   gradeSrc.width=w;gradeSrc.height=h;}
+  const sg=gradeSrc.getContext('2d');
+  sg.clearRect(0,0,w,h);paintRaw(sg,item,kind,srcT,w,h);
+  const gl=st.gl;
+  if(st.cv.width!==w||st.cv.height!==h){st.cv.width=w;st.cv.height=h;}
+  gl.viewport(0,0,w,h);gl.useProgram(st.prog);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,st.srcTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,gradeSrc);
+  if(st.lutRef!==baked)uploadLutAtlas(baked);
+  gl.uniform1i(st.uSrc,0);gl.uniform1i(st.uLut,1);
+  gl.uniform1f(st.uSize,baked.size);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  g.drawImage(st.cv,0,0,w,h);
+  return true;}
+ /* CPU fallback: cap width like chroma keying, scale back up. */
+ const scale=Math.min(1,720/Math.max(1,w));
+ const pw=Math.max(2,Math.round(w*scale)),ph=Math.max(2,Math.round(h*scale));
+ if(gradeCpu.width!==pw||gradeCpu.height!==ph){
+  gradeCpu.width=pw;gradeCpu.height=ph;}
+ const cg=gradeCpu.getContext('2d',{willReadFrequently:true});
+ cg.clearRect(0,0,pw,ph);paintRaw(cg,item,kind,srcT,pw,ph);
+ try{const img=cg.getImageData(0,0,pw,ph);
+  H.applyLutToPixels(img.data,baked);cg.putImageData(img,0,0);}catch(e){}
+ g.drawImage(gradeCpu,0,0,w,h);
+ return true;}
+
+const colourUI={hslRange:'red',histMode:'rgb',histAfter:true,
+ autoStrength:.75,matchRefId:null,busy:false};
+function clipSrcTime(c){
+ const start=clipStartTime(c.id),local=playhead-start,dur=H.clipDur(c);
+ if(local>=0&&local<=dur)return H.sourceTime(c,local);
+ return H.sourceTime(c,dur/2);}
+function sampleSize(kind,item,maxW){
+ if(kind==='overlay'){const r=item.ratio||4/3;
+  return{w:maxW,h:Math.max(2,Math.round(maxW/r))};}
+ const s=H.aspectSize(project.aspect,720);
+ const sc=maxW/s.w;return{w:maxW,h:Math.max(2,Math.round(s.h*sc))};}
+/* Small frame pixels for histogram/stats. graded=true applies the
+   baked LUT on CPU so the histogram shows the result, not the raw. */
+function samplePixels(item,kind,srcT,graded,maxW){
+ const sz=sampleSize(kind,item,maxW||160);
+ const cv=document.createElement('canvas');cv.width=sz.w;cv.height=sz.h;
+ const g=cv.getContext('2d',{willReadFrequently:true});
+ paintRaw(g,item,kind,srcT,sz.w,sz.h);
+ let img;
+ try{img=g.getImageData(0,0,sz.w,sz.h);}catch(e){return null;}
+ if(graded){const baked=bakedFor(item);
+  if(baked)H.applyLutToPixels(img.data,baked);}
+ return img.data;}
+async function samplePixelsSeeked(item,kind,srcT){
+ const m=mediaEls[item.id];
+ if(item.type==='video'&&m&&m.el){
+  pause();await seekElement(m.el,srcT);}
+ const px=samplePixels(item,kind,srcT,false,160);
+ syncMedia(playhead,false);
+ if(m&&m.el&&item.type==='video')
+  m.el.addEventListener('seeked',()=>render(playhead),{once:true});
+ return px;}
+function drawHistogram(c){
+ const cv=$('#histCanvas'),stats=$('#histStats');
+ if(!cv||!c)return;
+ const px=samplePixels(c,'clip',clipSrcTime(c),colourUI.histAfter,160);
+ const g=cv.getContext('2d'),W=cv.width,Hh=cv.height;
+ g.clearRect(0,0,W,Hh);
+ g.fillStyle='#0d0d16';g.fillRect(0,0,W,Hh);
+ if(!px){if(stats)stats.textContent='No frame to read yet.';return;}
+ const bins=H.histogramBins(px,64),st=H.frameStats(px);
+ g.strokeStyle='rgba(255,255,255,.09)';g.lineWidth=1;
+ [0.25,0.5,0.75].forEach(f=>{g.beginPath();
+  g.moveTo(W*f,0);g.lineTo(W*f,Hh);g.stroke();});
+ const bw=W/bins.bins;
+ function channel(arr,fill){
+  g.beginPath();g.moveTo(0,Hh);
+  arr.forEach((v,i)=>g.lineTo((i+.5)*bw,Hh-Math.pow(v,.55)*(Hh-14)));
+  g.lineTo(W,Hh);g.closePath();g.fillStyle=fill;g.fill();}
+ if(colourUI.histMode==='rgb'){
+  g.globalCompositeOperation='lighter';
+  channel(bins.r,'rgba(244,63,94,.55)');
+  channel(bins.g,'rgba(74,222,128,.5)');
+  channel(bins.b,'rgba(96,165,250,.55)');
+  g.globalCompositeOperation='source-over';
+ }else channel(bins.y,'rgba(226,232,240,.75)');
+ /* clipping markers */
+ g.fillStyle='#fbbf24';
+ if(st.clipShadow>.005){g.beginPath();g.moveTo(2,2);g.lineTo(14,2);
+  g.lineTo(8,12);g.closePath();g.fill();}
+ if(st.clipHigh>.005){g.beginPath();g.moveTo(W-14,2);g.lineTo(W-2,2);
+  g.lineTo(W-8,12);g.closePath();g.fill();}
+ if(stats)stats.textContent=
+  (colourUI.histAfter?'After grade':'Before grade')+
+  ' · brightness '+Math.round(st.lumaMean*100)+'%'+
+  ' · crushed shadows '+Math.round(st.clipShadow*100)+'%'+
+  ' · blown highlights '+Math.round(st.clipHigh*100)+'%'+
+  (st.clipShadow>.03||st.clipHigh>.03?
+   ' — amber marker means detail is clipping':'');}
+let histTimer=null;
+function scheduleHistogram(c){
+ clearTimeout(histTimer);
+ histTimer=setTimeout(()=>drawHistogram(c),90);}
+/* Look preview thumbnails: the clip's own frame through each look. */
+const lookBakeCache={},lookThumbCache={};
+function lookBaked(id,rec){
+ const key=id+(rec?':'+rec.id:'');
+ if(!lookBakeCache[key]){
+  const g=H.defaultGrade();g.look=id;
+  if(rec)g.lutId=rec.id;
+  lookBakeCache[key]=H.bakeGradeLut(g,rec?
+   {data:rec.data,size:rec.size,scale:255,
+    domainMin:rec.domainMin,domainMax:rec.domainMax}:null,17);}
+ return lookBakeCache[key];}
+function lookThumb(c,id,rec){
+ const srcT=clipSrcTime(c);
+ const key=c.id+'|'+Math.round(srcT*2)+'|'+id+(rec?rec.id:'')+
+  '|'+Math.round(playhead*2);
+ if(lookThumbCache[key])return lookThumbCache[key];
+ const W=120,Hh=76,cv=document.createElement('canvas');
+ cv.width=W;cv.height=Hh;
+ const g=cv.getContext('2d',{willReadFrequently:true});
+ paintRaw(g,c,'clip',srcT,W,Hh);
+ if(id!=='none'){
+  try{const img=g.getImageData(0,0,W,Hh);
+   H.applyLutToPixels(img.data,lookBaked(id,rec));
+   g.putImageData(img,0,0);}catch(e){}}
+ const url=cv.toDataURL();
+ if(Object.keys(lookThumbCache).length>80)
+  Object.keys(lookThumbCache).slice(0,40)
+   .forEach(k=>delete lookThumbCache[k]);
+ lookThumbCache[key]=url;
+ return url;}
+async function importLutText(text,fallbackName){
+ const parsed=H.parseCube(text);
+ const bytes=H.lutFloatToBytes(parsed.data);
+ const capped=H.resampleLut(bytes,parsed.size,33);
+ const name=(parsed.title||fallbackName||'Imported LUT')
+  .replace(/\.[^.]+$/,'').slice(0,60);
+ const rec={id:H.uid(),name:name,size:capped.size,data:capped.data,
+  domainMin:parsed.domainMin,domainMax:parsed.domainMax,
+  created:Date.now()};
+ lutLib=lutLib.filter(r=>r.name!==name);
+ lutLib.unshift(rec);lutLib=lutLib.slice(0,12);
+ await saveLuts();
+ return rec;}
+function applyLookTo(item,lookId,rec){
+ item.grade=gradeOf(item);
+ item.grade.look=lookId;
+ item.grade.lutId=rec?rec.id:null;
+ item.grade.lutName=rec?rec.name:'';
+ if(item.grade.amount<=0)item.grade.amount=1;}
+async function autoEnhanceClip(c){
+ if(!c||colourUI.busy)return;
+ colourUI.busy=true;renderColourPanel(c);
+ try{
+  const px=await samplePixelsSeeked(c,'clip',clipSrcTime(c));
+  if(!px)throw new Error('no frame');
+  const st=H.frameStats(px);
+  const fix=H.autoEnhance(st,colourUI.autoStrength);
+  snapshot();c.grade=gradeOf(c);
+  ['exposure','contrast','saturation','temp','tint','shadows',
+   'highlights'].forEach(k=>{c.grade[k]=fix[k];});
+  c.grade.auto={label:fix.label};
+  toast('Auto-enhance: '+fix.label,'wand');
+ }catch(e){toast('Could not read that frame to enhance it','alert');}
+ colourUI.busy=false;renderProps();render(playhead);save();}
+async function matchClipColour(c){
+ if(!c||colourUI.busy)return;
+ const ref=project.clips.find(x=>x.id===colourUI.matchRefId&&x.id!==c.id)||
+  project.clips.find(x=>x.id!==c.id);
+ if(!ref)return toast('Add a second clip to match to','info');
+ colourUI.busy=true;renderColourPanel(c);
+ try{
+  const srcPx=await samplePixelsSeeked(c,'clip',clipSrcTime(c));
+  const refMid=H.sourceTime(ref,H.clipDur(ref)/2);
+  const refPx=await samplePixelsSeeked(ref,'clip',refMid);
+  if(!srcPx||!refPx)throw new Error('no frame');
+  const m=H.matchColour(H.frameStats(srcPx),H.frameStats(refPx));
+  snapshot();c.grade=gradeOf(c);
+  c.grade.match={refId:ref.id,refName:ref.name,
+   gain:m.gain,offset:m.offset,amount:1};
+  toast('Matched to '+ref.name+' — drag Amount to soften it','match');
+ }catch(e){toast('Could not read those frames to match them','alert');}
+ colourUI.busy=false;renderProps();render(playhead);save();}
+const GRADE_SLIDERS=[
+ ['exposure','Exposure','aperture'],['contrast','Contrast','contrast'],
+ ['saturation','Saturation','droplet'],['vibrance','Vibrance','sparkles'],
+ ['temp','Temperature','thermometer'],['tint','Tint','palette'],
+ ['shadows','Shadows','eye'],['highlights','Highlights','sun'],
+ ['fade','Fade','wind']];
+function gradeSliderHtml(key,label,icon,value){
+ return '<label><span class="sliderLabel"><span class="adjLabel">'+
+  I(icon,15)+label+'</span><b data-gradeval="'+key+'">'+
+  (value>0?'+':'')+Math.round(value)+'</b></span>'+
+  '<input type="range" data-grade="'+key+'" min="-100" max="100" step="1" '+
+  'value="'+Math.round(value)+'" aria-label="'+label+'"></label>';}
+function renderColourPanel(c){
+ const box=$('#colourPanel');if(!box)return;
+ if(!c){box.innerHTML=emptyState('palette',
+  'Select a clip, then grade its colour here — looks, LUTs, HSL, auto-enhance and match-colour.');
+  return;}
+ const g=gradeOf(c),active=H.gradeActive(g);
+ const missingLut=g.look==='custom'&&!lutRecord(g.lutId);
+ const others=project.clips.filter(x=>x.id!==c.id);
+ if(!others.some(x=>x.id===colourUI.matchRefId))
+  colourUI.matchRefId=others.length?others[0].id:null;
+ const range=H.HSL_RANGES.find(r=>r.id===colourUI.hslRange)||H.HSL_RANGES[0];
+ const hsl=g.hsl[range.id];
+ let html='<div class="colourCard">'+
+  '<div class="propHead">'+I('palette',15)+'Colour grade'+
+  (active?'<span class="gradeBadge">on</span>':'')+
+  '<span class="mini gradeClipName">'+esc(c.name)+'</span></div>'+
+  '<div class="propHead">'+I('sparkles',15)+'Looks</div>'+
+  '<div class="lookGrid">'+
+  '<button class="lookCard'+(g.look==='none'?' on':'')+'" data-look="none" '+
+   'title="Original colour, no look"><span class="lookThumb" style="background-image:url('+
+   lookThumb(c,'none')+')"></span><span class="lookName">Original</span></button>'+
+  H.LOOKS.map(l=>'<button class="lookCard'+(g.look===l.id?' on':'')+
+   '" data-look="'+l.id+'" title="'+esc(l.name)+' — '+esc(l.desc)+'">'+
+   '<span class="lookThumb" style="background-image:url('+
+   lookThumb(c,l.id)+')"></span><span class="lookName">'+l.name+
+   '</span></button>').join('')+
+  lutLib.map(r=>'<button class="lookCard'+
+   (g.look==='custom'&&g.lutId===r.id?' on':'')+
+   '" data-looklut="'+r.id+'" title="Imported LUT '+esc(r.name)+
+   ' ('+r.size+'^3)"><span class="lookThumb" style="background-image:url('+
+   lookThumb(c,'custom',r)+')"></span><span class="lookName">'+
+   esc(r.name)+'</span></button>').join('')+
+  '</div>';
+ if(g.look!=='none')
+  html+='<label><span class="sliderLabel"><span class="adjLabel">'+
+   I('droplet',15)+'Look amount</span><b id="lookAmtVal">'+
+   Math.round(g.amount*100)+'%</b></span>'+
+   '<input type="range" id="lookAmt" min="0" max="100" step="1" value="'+
+   Math.round(g.amount*100)+'" aria-label="Look amount"></label>';
+ if(missingLut)
+  html+='<p class="note">'+I('alert',14)+'<span>The imported LUT for this clip ('+
+   esc(g.lutName||'unnamed')+') is not on this device, so only your sliders apply. Re-import the .cube file to bring the look back.</span></p>';
+ html+='<div class="row"><button class="ghost" id="lutImportBtn" style="flex:1">'+
+  I('cube',16)+' Import .cube LUT</button>'+
+  '<input type="file" id="lutInput" accept=".cube,text/plain" hidden></div>';
+ if(lutLib.length)
+  html+='<div class="lutList">'+lutLib.map(r=>
+   '<div class="lutRow">'+I('cube',15)+'<span class="slotInfo"><b>'+esc(r.name)+
+   '</b><small>3D LUT '+r.size+'^3 · stored on this device</small></span>'+
+   '<button data-lutapply="'+r.id+'" title="Apply '+esc(r.name)+'">Apply</button>'+
+   '<button data-lutdel="'+r.id+'" title="Delete '+esc(r.name)+
+   '" aria-label="Delete LUT">'+I('trash',15)+'</button></div>').join('')+'</div>';
+ html+='<div class="propHead">'+I('histogram',15)+'Histogram</div>'+
+  '<canvas id="histCanvas" width="640" height="180" '+
+  'aria-label="Colour histogram of the selected clip"></canvas>'+
+  '<div class="chiprow" role="group" aria-label="Histogram mode">'+
+  '<button data-histmode="rgb" class="'+(colourUI.histMode==='rgb'?'on':'')+
+  '">RGB</button><button data-histmode="luma" class="'+
+  (colourUI.histMode==='luma'?'on':'')+'">Brightness</button>'+
+  '<button data-histafter="0" class="'+(!colourUI.histAfter?'on':'')+
+  '">Before</button><button data-histafter="1" class="'+
+  (colourUI.histAfter?'on':'')+'">After</button>'+
+  '<button id="histRefresh" title="Re-read the frame at the playhead">'+
+  I('rotate',14)+' Re-read frame</button></div>'+
+  '<p class="note" id="histStats"></p>'+
+  '<div class="propHead">'+I('wand',15)+'Auto-enhance</div>'+
+  '<div class="chiprow" role="group" aria-label="Auto-enhance strength">'+
+  [[.45,'Gentle'],[.75,'Balanced'],[1,'Strong']].map(([v,n])=>
+   '<button data-autostr="'+v+'" class="'+
+   (colourUI.autoStrength===v?'on':'')+'">'+n+'</button>').join('')+'</div>'+
+  '<button class="big" id="autoEnhanceBtn" '+(colourUI.busy?'disabled':'')+'>'+
+  I('wand',17)+(colourUI.busy?' Reading frame…':' Auto-enhance this clip')+
+  '</button>'+
+  (g.auto&&g.auto.label?'<p class="note">'+I('checkCircle',14)+
+   '<span>Last auto-enhance: '+esc(g.auto.label)+'.</span></p>':'')+
+  '<p class="note">'+I('info',14)+'<span>Reads the frame at the playhead (or the clip middle), stretches contrast, fixes exposure and colour cast. It replaces the Adjust sliders below — your look, HSL and match stay. Undo brings the old grade back.</span></p>'+
+  '<div class="propHead">'+I('match',15)+'Match colour</div>';
+ if(others.length){
+  html+='<label>Match this clip to <select id="matchRef" '+
+   'aria-label="Reference clip">'+others.map(x=>
+    '<option value="'+x.id+'"'+(x.id===colourUI.matchRefId?' selected':'')+
+    '>'+esc(x.name)+'</option>').join('')+'</select></label>'+
+   '<button class="big" id="matchBtn" '+(colourUI.busy?'disabled':'')+'>'+
+   I('match',17)+' Match to reference</button>';
+ }else html+='<p class="note">'+I('info',14)+
+  '<span>Add a second clip and Match colour will copy its brightness and colour balance onto this one — handy when two takes were shot in different light.</span></p>';
+ if(g.match)
+  html+='<label><span class="sliderLabel"><span class="adjLabel">'+
+   I('match',15)+'Match amount</span><b id="matchAmtVal">'+
+   Math.round(g.match.amount*100)+'%</b></span>'+
+   '<input type="range" id="matchAmt" min="0" max="100" step="1" value="'+
+   Math.round(g.match.amount*100)+'" aria-label="Match amount"></label>'+
+   '<div class="row"><span class="mini" style="flex:1">Matched to '+
+   esc(g.match.refName||'reference clip')+'</span>'+
+   '<button class="ghost" id="matchClear">'+I('x',15)+' Clear match</button></div>';
+ html+='<div class="propHead">'+I('sliders',15)+'Adjust</div>'+
+  '<div class="sliders">'+GRADE_SLIDERS.map(([k,n,ic])=>
+   gradeSliderHtml(k,n,ic,g[k])).join('')+'</div>'+
+  '<div class="propHead">'+I('palette',15)+'HSL — one colour family at a time</div>'+
+  '<div class="hslRanges" role="group" aria-label="Colour family">'+
+  H.HSL_RANGES.map(r=>{const v=g.hsl[r.id];
+   const touched=v.h||v.s||v.l;
+   return '<button data-hslrange="'+r.id+'" class="'+
+    (range.id===r.id?'on':'')+'" title="'+r.name+
+    (touched?' (adjusted)':'')+'"><span class="hslDot" style="background:'+
+    r.color+'"></span>'+r.name.replace(/s$/,'')+
+    (touched?'<span class="hslTouched"></span>':'')+'</button>';}).join('')+
+  '</div>'+
+  '<div class="sliders">'+
+  [['h','Hue shift'],['s','Saturation'],['l','Lightness']].map(([k,n])=>
+   '<label><span class="sliderLabel"><span class="adjLabel">'+
+   '<span class="hslDot" style="background:'+range.color+'"></span>'+
+   range.name+' '+n.toLowerCase()+'</span><b data-hslval="'+k+'">'+
+   (hsl[k]>0?'+':'')+Math.round(hsl[k])+'</b></span>'+
+   '<input type="range" data-hsl="'+k+'" min="-100" max="100" step="1" value="'+
+   Math.round(hsl[k])+'" aria-label="'+range.name+' '+n+'"></label>').join('')+
+  '</div>'+
+  '<p class="note">'+I('info',14)+'<span>HSL only touches that colour family — push Greens saturation for grass, pull Oranges lightness for skin. Grey and white stay put.</span></p>'+
+  '<div class="row"><button class="ghost" id="gradeApplyAll" style="flex:1">'+
+  I('layers',15)+' Apply grade to all clips</button>'+
+  '<button class="ghost" id="gradeReset" style="flex:1">'+
+  I('rotate',15)+' Reset grade</button></div>'+
+  '<p class="note">'+I('info',14)+'<span>Grade applies to the clip itself, in preview and export. The filter preset and Basic sliders above still apply on top.</span></p>'+
+  '</div>';
+ box.innerHTML=html;
+ const touch=()=>{render(playhead);save();scheduleHistogram(c);};
+ $$('#colourPanel [data-look]').forEach(b=>b.onclick=()=>{
+  snapshot();applyLookTo(c,b.dataset.look,null);
+  renderProps();render(playhead);save();});
+ $$('#colourPanel [data-looklut]').forEach(b=>b.onclick=()=>{
+  const rec=lutRecord(b.dataset.looklut);if(!rec)return;
+  snapshot();applyLookTo(c,'custom',rec);
+  renderProps();render(playhead);save();
+  toast(rec.name+' applied','cube');});
+ const amt=$('#lookAmt');
+ if(amt)amt.oninput=e=>{c.grade=gradeOf(c);
+  c.grade.amount=+e.target.value/100;
+  $('#lookAmtVal').textContent=e.target.value+'%';touch();};
+ $('#lutImportBtn').onclick=()=>$('#lutInput').click();
+ $('#lutInput').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const rec=await importLutText(await f.text(),f.name);
+   snapshot();applyLookTo(c,'custom',rec);
+   renderProps();render(playhead);save();
+   toast(rec.name+' imported ('+rec.size+'^3) and applied','cube');
+  }catch(err){toast(err.message||'Could not import that LUT','alert');}};
+ $$('#colourPanel [data-lutapply]').forEach(b=>b.onclick=()=>{
+  const rec=lutRecord(b.dataset.lutapply);if(!rec)return;
+  snapshot();applyLookTo(c,'custom',rec);
+  renderProps();render(playhead);save();});
+ $$('#colourPanel [data-lutdel]').forEach(b=>b.onclick=async()=>{
+  const rec=lutRecord(b.dataset.lutdel);
+  lutLib=lutLib.filter(r=>r.id!==b.dataset.lutdel);
+  await saveLuts();renderProps();render(playhead);
+  toast((rec?rec.name:'LUT')+' deleted from this device','trash');});
+ $$('#colourPanel [data-histmode]').forEach(b=>b.onclick=()=>{
+  colourUI.histMode=b.dataset.histmode;renderColourPanel(c);});
+ $$('#colourPanel [data-histafter]').forEach(b=>b.onclick=()=>{
+  colourUI.histAfter=b.dataset.histafter==='1';renderColourPanel(c);});
+ $('#histRefresh').onclick=async()=>{
+  const m=mediaEls[c.id];
+  if(c.type==='video'&&m&&m.el){pause();
+   await seekElement(m.el,clipSrcTime(c));}
+  drawHistogram(c);render(playhead);syncMedia(playhead,false);};
+ $$('#colourPanel [data-autostr]').forEach(b=>b.onclick=()=>{
+  colourUI.autoStrength=parseFloat(b.dataset.autostr);
+  renderColourPanel(c);});
+ $('#autoEnhanceBtn').onclick=()=>autoEnhanceClip(c);
+ const refSel=$('#matchRef');
+ if(refSel)refSel.onchange=e=>{colourUI.matchRefId=e.target.value;};
+ const matchBtn=$('#matchBtn');
+ if(matchBtn)matchBtn.onclick=()=>matchClipColour(c);
+ const matchAmt=$('#matchAmt');
+ if(matchAmt)matchAmt.oninput=e=>{c.grade=gradeOf(c);
+  if(c.grade.match)c.grade.match.amount=+e.target.value/100;
+  $('#matchAmtVal').textContent=e.target.value+'%';touch();};
+ const matchClear=$('#matchClear');
+ if(matchClear)matchClear.onclick=()=>{snapshot();
+  c.grade=gradeOf(c);c.grade.match=null;
+  renderProps();render(playhead);save();};
+ $$('#colourPanel [data-grade]').forEach(i=>i.oninput=()=>{
+  c.grade=gradeOf(c);c.grade[i.dataset.grade]=parseFloat(i.value);
+  const lab=$('#colourPanel [data-gradeval="'+i.dataset.grade+'"]');
+  if(lab)lab.textContent=(+i.value>0?'+':'')+i.value;
+  touch();});
+ $$('#colourPanel [data-hslrange]').forEach(b=>b.onclick=()=>{
+  colourUI.hslRange=b.dataset.hslrange;renderColourPanel(c);});
+ $$('#colourPanel [data-hsl]').forEach(i=>i.oninput=()=>{
+  c.grade=gradeOf(c);
+  c.grade.hsl[colourUI.hslRange][i.dataset.hsl]=parseFloat(i.value);
+  const lab=$('#colourPanel [data-hslval="'+i.dataset.hsl+'"]');
+  if(lab)lab.textContent=(+i.value>0?'+':'')+i.value;
+  touch();});
+ $('#gradeApplyAll').onclick=()=>{
+  if(project.clips.length<2)return toast('Only one clip here','info');
+  snapshot();const copy=JSON.stringify(gradeOf(c));
+  project.clips.forEach(x=>{x.grade=JSON.parse(copy);});
+  renderProps();render(playhead);save();
+  toast('Grade applied to '+project.clips.length+' clips','layers');};
+ $('#gradeReset').onclick=()=>{snapshot();
+  c.grade=H.defaultGrade();renderProps();render(playhead);save();
+  toast('Colour grade reset','rotate');};
+ drawHistogram(c);}
+/* Compact look picker for overlays (full grade lives in Filters). */
+function ovLookHtml(ov){
+ const g=gradeOf(ov);
+ return '<div class="propHead">'+I('palette',15)+'Colour look</div>'+
+  '<div class="chiprow">'+
+  '<button data-ovlook="none" class="'+(g.look==='none'?'on':'')+
+  '">Original</button>'+
+  H.LOOKS.map(l=>'<button data-ovlook="'+l.id+'" class="'+
+   (g.look===l.id?'on':'')+'" title="'+esc(l.desc)+'">'+l.name+'</button>').join('')+
+  lutLib.map(r=>'<button data-ovlooklut="'+r.id+'" class="'+
+   (g.look==='custom'&&g.lutId===r.id?'on':'')+'" title="Imported LUT">'+
+   esc(r.name)+'</button>').join('')+'</div>'+
+  (g.look!=='none'?'<label><span class="sliderLabel"><span>Look amount</span><b>'+
+   Math.round(g.amount*100)+'%</b></span>'+
+   '<input type="range" id="ovLookAmt" min="0" max="100" step="1" value="'+
+   Math.round(g.amount*100)+'" aria-label="Overlay look amount"></label>':'')+
+  '<p class="note">'+I('info',14)+'<span>Same looks as main clips. For HSL, auto-enhance and match-colour, grade a main clip in the Filters tab.</span></p>';}
+function bindOvLook(box,ov){
+ box.querySelectorAll('[data-ovlook]').forEach(b=>b.onclick=()=>{
+  snapshot();applyLookTo(ov,b.dataset.ovlook,null);
+  renderProps();render(playhead);save();});
+ box.querySelectorAll('[data-ovlooklut]').forEach(b=>b.onclick=()=>{
+  const rec=lutRecord(b.dataset.ovlooklut);if(!rec)return;
+  snapshot();applyLookTo(ov,'custom',rec);
+  renderProps();render(playhead);save();});
+ const amt=box.querySelector('#ovLookAmt');
+ if(amt)amt.oninput=e=>{ov.grade=gradeOf(ov);
+  ov.grade.amount=+e.target.value/100;render(playhead);save();};}
+
+
 function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
  opts=opts||{};
  ctx.save();ctx.globalAlpha=(c.opacity==null?1:c.opacity)*alpha;
@@ -378,7 +912,7 @@ function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
   ctx.drawImage(cutoutCanvas(c,'clip',H.sourceTime(c,local),w,h),0,0,w,h);
  }else{
   ctx.filter=filt;
-  paintRaw(ctx,c,'clip',H.sourceTime(c,local),w,h);
+  paintGraded(ctx,c,'clip',H.sourceTime(c,local),w,h); /* Day 12 */
  }
  ctx.restore();
  const adj=c.adj||{};if(adj.vignette){const g=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.35,w/2,h/2,Math.max(w,h)*.75);
@@ -412,7 +946,7 @@ function drawOverlay(ov,t,w,h){
   ctx.filter='none';
  }else{
   ctx.save();ctx.translate(x,y);
-  paintRaw(ctx,ov,'overlay',H.overlaySourceTime(ov,t),ow,oh);
+  paintGraded(ctx,ov,'overlay',H.overlaySourceTime(ov,t),ow,oh);
   ctx.restore();
  }
  ctx.restore();
@@ -1432,6 +1966,7 @@ function renderOverlayProps(){
   '<div class="propHead">'+I('blend',15)+'Blend mode</div><div class="chiprow">'+
   H.OVERLAY_BLENDS.map(b=>'<button data-ovblend="'+b.id+'" class="'+((ov.blend||'normal')===b.id?'on':'')+'" title="'+b.name+' blend">'+b.name+'</button>').join('')+'</div>'+
   '<p class="note">'+I('info',14)+'<span>Screen drops dark backgrounds (glow overlays), Multiply drops light ones. Normal is the everyday PiP.</span></p>'+
+  ovLookHtml(ov)+
   bgPanelHtml(ov,'overlay')+
   '<div class="propHead">'+I('sparkles',15)+'Entrance</div><div class="chiprow">'+
   H.OVERLAY_ANIMS.map(a=>'<button data-ovanim="'+a+'" class="'+((ov.anim||'none')===a?'on':'')+'">'+a.replace('-',' ')+'</button>').join('')+'</div>'+
@@ -1481,6 +2016,7 @@ function renderOverlayProps(){
  const fl=$('#ovFlip');if(fl)fl.onchange=e=>{ov.flip=e.target.checked;render(playhead);save();};
  const ft=$('#ovFit');if(ft)ft.onchange=e=>{ov.fit=e.target.checked?'contain':'cover';render(playhead);save();};
  bindKfPanel(box,ov,'overlay');
+ bindOvLook(box,ov);
  bindBgPanel(box,ov,'overlay');
 }
 
@@ -1495,6 +2031,7 @@ function renderProps(){
  $('#adjSliders').innerHTML=[['b','Brightness','sun',.4,1.8,.01],['c','Contrast','contrast',.4,1.8,.01],['s','Saturation','droplet',0,2.2,.01],['blur','Blur','wind',0,8,.5],['vignette','Vignette','vignette',0,.9,.05]]
   .map(([k,n,ic,mn,mx,st])=>'<label><span class="adjLabel">'+I(ic,16)+n+'</span><input type="range" data-adj="'+k+'" min="'+mn+'" max="'+mx+'" step="'+st+'" value="'+(adj[k]==null?(k==='blur'||k==='vignette'?0:1):adj[k])+'"></label>').join('');
  $$('#adjSliders input').forEach(i=>i.oninput=()=>{if(!c)return;c.adj=c.adj||{};c.adj[i.dataset.adj]=parseFloat(i.value);render(playhead);save();});
+ renderColourPanel(c); /* Day 12 */
  /* clip props */
  const EFFECT_NAMES=[['none','None'],['kenburns','Ken Burns zoom'],['shake','Shake'],['pulse','Pulse'],['drift','Drift pan']];
  $('#clipProps').innerHTML=c?
@@ -3031,6 +3568,7 @@ document.addEventListener('keydown',e=>{
 
 /* ---------- init ---------- */
 (async function init(){
+ await loadLuts(); /* Day 12: imported .cube library */
  const last=await kvGet('lastProject');
  const saved=last&&await kvGet('project:'+last);
  if(saved&&saved.clips&&saved.clips.length){project=saved;await ensureMedia();
@@ -3051,6 +3589,10 @@ document.addEventListener('keydown',e=>{
  background:{seg:()=>seg,panel:bgPanelHtml,loadSegmenter,segmentItem,bgOf},
   templates:{load:loadTemplate,render:renderTemplates,slots:()=>H.templateSlots(project)},
   audio:{analyseDuck,addSfx,previewSfx,makeSfxBlob,normalizeTarget,polishTarget,fx:audioFx},
+  colour:{render:renderColourPanel,bakedFor:bakedFor,
+   luts:()=>lutLib,importLutText:importLutText,
+   autoEnhance:autoEnhanceClip,match:matchClipColour,
+   state:()=>colourUI,glOk:()=>!!initGl(),gradeOf:gradeOf},
  transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
    render:renderTranscriptPanel,words:transcriptWords}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);

@@ -785,6 +785,135 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await sleep(350);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-audio.png')});
  await page.screenshot({path:path.join(__dirname,'test-screenshot-desktop.png')});
+ // Day 12: colour grade (desktop) — fresh sample so state is known
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  window.__cutlab.setPlayhead(1);});
+ await sleep(400);
+ await page.click('#tabs button[data-tab="filter"]');await sleep(400);
+ log('look cards = Original + 8 looks, HSL ranges = 8, grade sliders = 9',
+  await page.evaluate(()=>document.querySelectorAll('#colourPanel .lookCard').length===9&&
+   document.querySelectorAll('#colourPanel [data-hslrange]').length===8&&
+   document.querySelectorAll('#colourPanel [data-grade]').length===9));
+ log('look thumbs are real frame previews',
+  await page.$eval('#colourPanel .lookCard[data-look="blockbuster"] .lookThumb',
+   n=>/data:image/.test(n.style.backgroundImage)));
+ log('sample Sunset clip carries Golden Hour grade',
+  await page.evaluate(()=>{const g=window.__cutlab.project.clips[1].grade;
+   return g&&g.look==='golden'&&g.amount===.85;}));
+ log('histogram canvas painted + stats labelled',
+  await page.evaluate(()=>{const cv=document.getElementById('histCanvas');
+   const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
+   let lit=0;for(let i=0;i<d.length;i+=40)if(d[i]+d[i+1]+d[i+2]>120)lit++;
+   return lit>40&&/brightness/.test(document.getElementById('histStats').textContent);}));
+ const pxBefore=await page.evaluate(()=>{window.__cutlab.setPlayhead(1);
+  const c=document.getElementById('preview'),x=c.getContext('2d');
+  const d=x.getImageData(0,0,c.width,c.height).data;let s=[0,0,0],n=0;
+  for(let i=0;i<d.length;i+=160){s[0]+=d[i];s[1]+=d[i+1];s[2]+=d[i+2];n++;}
+  return s.map(v=>v/n);});
+ await page.evaluate(()=>document.querySelector(
+  '#colourPanel .lookCard[data-look="silver-mono"]').scrollIntoView({block:'center'}));
+ await sleep(350);
+ await page.click('#colourPanel .lookCard[data-look="silver-mono"]');await sleep(400);
+ const pxMono=await page.evaluate(()=>{window.__cutlab.setPlayhead(1);
+  const c=document.getElementById('preview'),x=c.getContext('2d');
+  const d=x.getImageData(0,0,c.width,c.height).data;let s=[0,0,0],n=0;
+  for(let i=0;i<d.length;i+=160){s[0]+=d[i];s[1]+=d[i+1];s[2]+=d[i+2];n++;}
+  return s.map(v=>v/n);});
+ log('silver mono look applies + desaturates preview pixels',
+  await page.evaluate(()=>window.__cutlab.project.clips[0].grade.look==='silver-mono'&&
+   !!window.__cutlab.colour.bakedFor(window.__cutlab.project.clips[0]))&&
+  Math.abs(pxMono[0]-pxMono[2])<Math.abs(pxBefore[0]-pxBefore[2]),
+  JSON.stringify({before:pxBefore.map(Math.round),mono:pxMono.map(Math.round)}));
+ log('WebGL LUT pipeline available (or CPU fallback baked)',
+  await page.evaluate(()=>typeof window.__cutlab.colour.glOk()==='boolean'));
+ await page.evaluate(()=>{const i=document.getElementById('lookAmt');
+  i.value=50;i.dispatchEvent(new Event('input',{bubbles:true}));});
+ await sleep(250);
+ log('look amount slider halves the look',
+  await page.evaluate(()=>window.__cutlab.project.clips[0].grade.amount===.5));
+ await page.evaluate(()=>{document.querySelector(
+   '#colourPanel [data-hslrange="blue"]').click();
+  const i=document.querySelector('#colourPanel [data-hsl="h"]');
+  i.value=60;i.dispatchEvent(new Event('input',{bubbles:true}));
+  const t=document.querySelector('#colourPanel [data-grade="temp"]');
+  t.value=40;t.dispatchEvent(new Event('input',{bubbles:true}));});
+ await sleep(300);
+ log('HSL blue hue + temperature sliders write grade',
+  await page.evaluate(()=>{const g=window.__cutlab.project.clips[0].grade;
+   return g.hsl.blue.h===60&&g.temp===40;}));
+ await page.evaluate(()=>document.getElementById('autoEnhanceBtn')
+  .scrollIntoView({block:'center'}));
+ await sleep(350);
+ await page.click('#autoEnhanceBtn');
+ await page.waitForFunction(()=>{const g=window.__cutlab.project.clips[0].grade;
+  return g.auto&&g.auto.label&&g.auto.label.length>3;},{timeout:15000});
+ log('auto-enhance reads frame and labels what it did',true,
+  await page.evaluate(()=>window.__cutlab.project.clips[0].grade.auto.label));
+ await page.evaluate(()=>{const sel=document.getElementById('matchRef');
+  sel.value=window.__cutlab.project.clips[1].id;
+  sel.dispatchEvent(new Event('change',{bubbles:true}));
+  document.getElementById('matchBtn').scrollIntoView({block:'center'});});
+ await sleep(350);
+ await page.click('#matchBtn');
+ await page.waitForFunction(()=>{const g=window.__cutlab.project.clips[0].grade;
+  return g.match&&g.match.refName==='Sunset';},{timeout:15000});
+ log('match-colour copies Sunset balance onto clip 1',true);
+ await page.evaluate(()=>document.getElementById('lutImportBtn')
+  .scrollIntoView({block:'center'}));
+ await sleep(350);
+ const [lutChooser]=await Promise.all([page.waitForFileChooser({timeout:10000}),
+  page.click('#lutImportBtn')]);
+ await lutChooser.accept([path.join(__dirname,'test-lut.cube')]);
+ await page.waitForFunction(()=>window.__cutlab.colour.luts().length===1&&
+  window.__cutlab.project.clips[0].grade.look==='custom',{timeout:15000});
+ log('.cube LUT imported, stored and applied',
+  await page.evaluate(()=>window.__cutlab.colour.luts()[0].name==='Test Warm'&&
+   window.__cutlab.colour.luts()[0].size===8&&
+   document.querySelectorAll('#colourPanel .lookCard').length===10));
+ await page.evaluate(()=>document.getElementById('gradeApplyAll')
+  .scrollIntoView({block:'center'}));
+ await sleep(350);
+ await page.click('#gradeApplyAll');await sleep(300);
+ log('apply grade to all clips',
+  await page.evaluate(()=>window.__cutlab.project.clips
+   .every(c=>c.grade&&c.grade.look==='custom')));
+ await page.click('#gradeReset');await sleep(300);
+ log('reset grade clears selected clip only',
+  await page.evaluate(()=>!window.__cutlab.helpers.gradeActive(
+   window.__cutlab.project.clips[0])&&
+   window.__cutlab.project.clips[1].grade.look==='custom'));
+ const emojiColour=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;const bad=[];
+  document.querySelectorAll('#colourPanel').forEach(root=>{
+   const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+   while(n=w.nextNode())if(EMOJI.test(n.textContent))bad.push(n.textContent.trim().slice(0,40));});
+  return bad;});
+ log('no emoji in colour panel (DOM scan)',emojiColour.length===0,
+  emojiColour.join(' | '));
+ await page.evaluate(()=>{document.querySelector(
+   '#colourPanel .lookCard[data-look="blockbuster"]').click();
+  document.getElementById('colourPanel').scrollIntoView({block:'start'});
+  window.scrollTo(0,0);});
+ await sleep(500);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-colour.png')});
+ // overlay look picker
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="media"]').click();
+  const n=document.querySelector('#trackOverlay .tclip');
+  n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:150,clientY:600}));
+  window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:150,clientY:600}));});
+ await sleep(400);
+ log('overlay look chips = Original + 8 + imported',
+  await page.$$eval('#overlayProps [data-ovlook]',n=>n.length)===9&&
+  await page.$$eval('#overlayProps [data-ovlooklut]',n=>n.length)===1);
+ await page.evaluate(()=>document.querySelector(
+  '#overlayProps [data-ovlook="night-city"]').click());
+ await sleep(300);
+ log('overlay night-city look applies',
+  await page.evaluate(()=>window.__cutlab.project.overlays[0].grade.look==='night-city'));
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="filter"]').click();
+  window.scrollTo(0,0);});
+ await sleep(300);
+
  // mobile
  await page.setViewport({width:360,height:740});await sleep(500);
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
@@ -795,6 +924,13 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  const overflowAudio=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  log('no overflow 360px with audio polish',!overflowAudio);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-audio-mobile.png')});
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="filter"]').click();
+  document.getElementById('colourPanel').scrollIntoView();});await sleep(500);
+ const overflowColour=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with colour panel',!overflowColour);
+ log('look grid visible on mobile',
+  await page.$$eval('#colourPanel .lookCard',n=>n.length)>=9);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-colour-mobile.png')});
 
  await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="tools"]').click();
   document.getElementById('silenceCard').scrollIntoView();});await sleep(400);
