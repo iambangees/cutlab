@@ -421,3 +421,40 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .colourCard select{background:#14141f;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 @media(max-width:480px){.lookGrid{grid-template-columns:repeat(3,1fr)}.lookCard{height:66px}.hslRanges{grid-template-columns:repeat(4,1fr)}}
 @media (prefers-reduced-motion:reduce){.lookCard{transition:none}}
+
+/* Day 13: speed studio */
+.speedCard{display:flex;flex-direction:column;gap:10px;background:linear-gradient(165deg,#14202e,#14141f 58%);border:1px solid var(--line);border-radius:16px;padding:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.speedCard .propHead{margin-top:2px}
+.speedCard .gradeBadge{margin-left:auto;text-transform:none}
+.rampGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.rampCard{flex-direction:column;align-items:stretch;gap:3px;padding:8px 10px;min-height:76px;background:#171726;text-align:left}
+.rampCard svg{width:100%;height:34px;display:block}
+.rampCard b{font-size:12.5px;line-height:1.15}
+.rampCard small{color:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums}
+.rampCard.on{border-color:var(--accent2);box-shadow:0 0 0 2px rgba(255,77,141,.35);background:#221a33}
+.rampLine{fill:none;stroke:#ffb84d;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.rampLine.big{stroke-width:3}
+.rampOneLine{stroke:rgba(255,255,255,.35);stroke-width:1;stroke-dasharray:3 3}
+.rampGridLine{stroke:rgba(255,255,255,.09);stroke-width:1}
+.rampAxis{fill:#8a8aa0;font-size:9.5px;font-weight:700}
+.rampAxis.end{text-anchor:end}
+.rampPlayLine{stroke:#fff;stroke-width:1.6;opacity:.85}
+.rampGraphWrap{background:#0d0d16;border:1px solid var(--lineSoft);border-radius:12px;padding:6px 4px 2px}
+#rampGraph{width:100%;height:auto;display:block;touch-action:none}
+.rampDot{fill:var(--accent2);stroke:#fff;stroke-width:2;cursor:grab}
+.rampDot:active{cursor:grabbing}
+.ptRow{display:flex;align-items:flex-end;gap:9px;background:#171726;border:1px solid var(--lineSoft);border-radius:11px;padding:8px 10px}
+.ptName{flex:none;width:44px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#b9b9d4;padding-bottom:12px}
+.ptSlider{flex:1;min-width:0}
+.ptFixed{flex:none;width:40px;text-align:center;color:var(--muted);font-size:12px;font-weight:700;padding-bottom:12px}
+.ptDel{flex:none;width:40px;padding:8px 0;color:#ff8db8}
+.timeFxGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.timeFxCard{flex-direction:column;gap:4px;padding:11px 6px;min-height:84px;background:#171726;text-align:center}
+.timeFxCard .ic{color:#7dd3fc}
+.timeFxCard b{font-size:12.5px;line-height:1.15}
+.timeFxCard small{color:var(--muted);font-size:10.5px;line-height:1.35}
+.timeFxCard.on{border-color:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,.35);background:#12242f}
+.timeFxCard.on .ic{color:#fff}
+.tclip .timeBadge{position:absolute;left:6px;top:3px;display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:800;letter-spacing:.03em;background:rgba(8,20,32,.78);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);padding:1.5px 6px;border-radius:20px;pointer-events:none;white-space:nowrap;z-index:2}
+@media(max-width:480px){.timeFxGrid{grid-template-columns:1fr 1fr 1fr}.timeFxCard small{display:none}.timeFxCard{min-height:62px}.ptName{width:36px}}
+@media (prefers-reduced-motion:reduce){.rampCard{transition:none}}

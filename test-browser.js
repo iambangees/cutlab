@@ -914,6 +914,162 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
   window.scrollTo(0,0);});
  await sleep(300);
 
+ // Day 13: speed ramp + reverse + freeze + boomerang (desktop)
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  window.__cutlab.setPlayhead(1);});
+ await sleep(400);
+ await page.click('#tabs button[data-tab="clip"]');await sleep(400);
+ log('speed studio: 8 ramp cards, 7 constant chips, 3 time effects',
+  await page.evaluate(()=>document.querySelectorAll('#clipProps .rampCard').length===8&&
+   document.querySelectorAll('#clipProps [data-constspeed]').length===7&&
+   document.querySelectorAll('#clipProps .timeFxCard').length===3));
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-ramp="hero"]').scrollIntoView({block:'center'}));
+ await sleep(300);
+ await page.click('#clipProps [data-ramp="hero"]');await sleep(400);
+ log('hero ramp stretches clip + graph dots + timeline badge',
+  await page.evaluate(()=>{const c=window.__cutlab.project.clips[0];
+   const H=window.__cutlab.helpers;
+   return c.ramp&&c.ramp.preset==='hero'&&H.clipDur(c)>3.6&&
+    document.querySelectorAll('#rampGraph .rampDot').length===5&&
+    !!document.querySelector('#trackMain .timeBadge');}));
+ log('hero midpoint slow-mo in compositor mapping',
+  await page.evaluate(()=>{const c=window.__cutlab.project.clips[0];
+   const H=window.__cutlab.helpers,d=H.clipDur(c);
+   return Math.abs(H.sourceTime(c,d/2)-1.5)<.01&&
+    Math.abs(H.instantSpeed(c,d/2)-.25)<.01;}));
+ await page.evaluate(()=>{const i=document.querySelector(
+   '#clipProps [data-pt-speed="2"]');
+  i.value=0.5;i.dispatchEvent(new Event('input',{bubbles:true}));
+  i.dispatchEvent(new Event('change',{bubbles:true}));});
+ await sleep(400);
+ log('point slider makes custom ramp',
+  await page.evaluate(()=>{const c=window.__cutlab.project.clips[0];
+   return c.ramp.preset==='custom'&&
+    Math.abs(c.ramp.points[2].s-.5)<.001;}));
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(0.25);
+  document.getElementById('spAddPt').scrollIntoView({block:'center'});});
+ await sleep(300);
+ await page.click('#spAddPt');await sleep(400);
+ log('add point at playhead grows curve',
+  await page.evaluate(()=>window.__cutlab.project.clips[0]
+   .ramp.points.length===6));
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-timefx="reverse"]').scrollIntoView({block:'center'}));
+ await sleep(300);
+ await page.click('#clipProps [data-timefx="reverse"]');await sleep(400);
+ log('reverse toggle + honest preview note',
+  await page.evaluate(()=>window.__cutlab.project.clips[0].reverse===true&&
+   /Fast export renders it smooth/.test(
+    document.getElementById('clipProps').textContent)));
+ const durBeforeBoom=await page.evaluate(()=>
+  window.__cutlab.helpers.clipDur(window.__cutlab.project.clips[0]));
+ await page.click('#clipProps [data-timefx="boomerang"]');await sleep(400);
+ log('boomerang doubles clip duration',
+  await page.evaluate(d=>Math.abs(window.__cutlab.helpers
+   .clipDur(window.__cutlab.project.clips[0])-2*d)<.01,durBeforeBoom));
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(1);
+  document.querySelector('#clipProps [data-timefx="freeze"]')
+   .scrollIntoView({block:'center'});});
+ await sleep(300);
+ await page.click('#clipProps [data-timefx="freeze"]');await sleep(400);
+ log('freeze captures playhead frame + hold controls',
+  await page.evaluate(()=>{const c=window.__cutlab.project.clips[0];
+   return c.freeze===true&&c.freezeAt>0&&
+    !!document.getElementById('spFreezeDur');}));
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-freezedur="3"]').scrollIntoView({block:'center'}));
+ await sleep(300);
+ await page.click('#clipProps [data-freezedur="3"]');await sleep(400);
+ const freezePx=await page.evaluate(()=>{
+  const grab=t=>{window.__cutlab.setPlayhead(t);
+   const c=document.getElementById('preview');
+   /* centre-left patch: pure clip, clear of overlay/text/captions */
+   const d=c.getContext('2d').getImageData(
+    Math.floor(c.width*.05),Math.floor(c.height*.38),
+    Math.floor(c.width*.4),Math.floor(c.height*.24)).data;
+   let s=0;for(let i=0;i<d.length;i+=16)s+=d[i]+d[i+1]+d[i+2];
+   return s;};
+  return[grab(0.4),grab(2.4)];});
+ log('freeze holds identical frame + 3s duration',
+  freezePx[0]===freezePx[1]&&await page.evaluate(()=>
+   Math.abs(window.__cutlab.helpers
+    .clipDur(window.__cutlab.project.clips[0])-3)<.01),
+  JSON.stringify(freezePx));
+ const emojiSpeed=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;const bad=[];
+  document.querySelectorAll('.speedCard').forEach(root=>{
+   const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+   while(n=w.nextNode())if(EMOJI.test(n.textContent))
+    bad.push(n.textContent.trim().slice(0,40));});
+  return bad;});
+ log('no emoji in speed studio (DOM scan)',emojiSpeed.length===0,
+  emojiSpeed.join(' | '));
+ await page.evaluate(()=>{document.querySelector('.speedCard')
+   .scrollIntoView({block:'start'});window.scrollTo(0,0);});
+ await sleep(500);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-speed.png')});
+ await page.evaluate(()=>document.getElementById('spReset')
+  .scrollIntoView({block:'center'}));await sleep(300);
+ await page.click('#spReset');await sleep(400);
+ log('reset time clears ramp/reverse/boomerang/freeze',
+  await page.evaluate(()=>{const c=window.__cutlab.project.clips[0];
+   return !c.ramp&&!c.reverse&&!c.boomerang&&!c.freeze&&c.speed===1&&
+    Math.abs(window.__cutlab.total()-9)<.01;}));
+ /* reversed clip audio in the fast-export mix: a riser played
+    backwards must put its energy at the end, not the start */
+ const revAudio=await page.evaluate(async()=>{
+  const blob=await window.__cutlab.audio.makeSfxBlob('riser');
+  await window.__cutlab.speed.setBlob('revtest',blob);
+  const p=window.__cutlab.project;
+  const saved={clips:p.clips,audios:p.audios,overlays:p.overlays};
+  p.clips=[{id:'revtest',type:'video',name:'Riser clip',trimStart:0,
+   trimEnd:1.4,speed:1,reverse:true,volume:1,preset:'none',adj:{},
+   transition:'none',zoom:1,opacity:1}];
+  p.audios=[];p.overlays=[];
+  const mix=await window.__cutlab.speed.buildMix(1.4);
+  p.clips=saved.clips;p.audios=saved.audios;p.overlays=saved.overlays;
+  if(!mix.buffer)return null;
+  const d=mix.buffer.getChannelData(0),sr=mix.buffer.sampleRate;
+  const rms=(a,b)=>{let s=0,n=0;
+   for(let i=Math.floor(a*sr);i<Math.floor(b*sr)&&i<d.length;i++){
+    s+=d[i]*d[i];n++;}return Math.sqrt(s/Math.max(1,n));};
+  return{first:rms(0,.35),last:rms(1.05,1.4),sources:mix.sources};});
+ log('fast mix reverses clip audio (energy moves to the end)',
+  !!revAudio&&revAudio.sources>=1&&revAudio.last>revAudio.first*1.5,
+  JSON.stringify(revAudio));
+ /* real fast export of a reverse+boomerang clip */
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  const p=window.__cutlab.project;
+  p.clips=p.clips.slice(0,1);
+  Object.assign(p.clips[0],{trimStart:0,trimEnd:1.2,reverse:true,
+   boomerang:true,transition:'none',effect:'none'});
+  p.texts=[];p.overlays=[];p.captions=null;
+  if(p.audios[0])p.audios[0].dur=2.4;});
+ await sleep(300);
+ await page.click('#exportBtn');await sleep(600);
+ await page.evaluate(()=>{document.querySelector(
+   '#expPresets [data-preset="whatsapp"]').click();
+  document.querySelector('#expEngine [data-engine="fast"]').click();});
+ await sleep(500);
+ await page.evaluate(()=>document.getElementById('startExport')
+  .scrollIntoView());
+ await page.evaluate(()=>document.getElementById('startExport').click());
+ await page.waitForFunction(()=>document.querySelector('#expOut a[download]'),
+  {timeout:60000});
+ const revExpDur=await page.evaluate(()=>new Promise(res=>{
+  const v=document.querySelector('#expOut video');
+  if(!v)return res(-1);if(v.readyState>=1)return res(v.duration);
+  v.addEventListener('loadedmetadata',()=>res(v.duration),{once:true});
+  setTimeout(()=>res(-2),8000);}));
+ log('reverse+boomerang fast export duration ~2.4s',
+  revExpDur>2.1&&revExpDur<2.8,'dur='+revExpDur);
+ await page.click('#modalClose');await sleep(300);
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  window.__cutlab.setPlayhead(1);});
+ await sleep(400);
+
+
  // mobile
  await page.setViewport({width:360,height:740});await sleep(500);
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
@@ -931,6 +1087,15 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('look grid visible on mobile',
   await page.$$eval('#colourPanel .lookCard',n=>n.length)>=9);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-colour-mobile.png')});
+
+ await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="clip"]').click();
+  document.querySelector('.speedCard').scrollIntoView({block:'start'});});
+ await sleep(500);
+ const overflowSpeed=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with speed studio',!overflowSpeed);
+ log('ramp cards visible on mobile',
+  await page.$$eval('#clipProps .rampCard',n=>n.length)===8);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-speed-mobile.png')});
 
  await page.evaluate(()=>{document.querySelector('#tabs button[data-tab="tools"]').click();
   document.getElementById('silenceCard').scrollIntoView();});await sleep(400);

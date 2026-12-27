@@ -772,4 +772,127 @@ ok('match in grade shifts colour toward reference',(()=>{
  return c[0]>.5&&c[2]<.47;})());
 
 
+/* Day 13: speed ramp + reverse + freeze + boomerang */
+const near=(a,b,e)=>Math.abs(a-b)<(e||0.01);
+ok('ramp presets = 8 with notes',H.RAMP_PRESETS.length===8&&
+ H.RAMP_PRESETS.every(p=>p.note&&p.points.length>=2&&
+  p.points[0].p===0&&p.points[p.points.length-1].p===1));
+ok('time icons present',['rewind','boomerang','snowflake']
+ .every(n=>H.ICONS[n]));
+const hero={id:'h',trimStart:0,trimEnd:4,speed:1,
+ ramp:{preset:'hero',points:H.rampPreset('hero').points}};
+ok('hero ramp stretches duration',H.clipDur(hero)>4.8&&H.clipDur(hero)<5.3);
+ok('hero midpoint is source midpoint at 0.25x',
+ near(H.sourceTime(hero,H.clipDur(hero)/2),2)&&
+ near(H.instantSpeed(hero,H.clipDur(hero)/2),0.25));
+ok('hero ends at trimEnd',near(H.sourceTime(hero,H.clipDur(hero)),4));
+ok('ramp offset/local roundtrip',[0.3,1.7,3.9].every(t=>
+ near(H.localAtPassOffset(hero,H.passOffsetAt(hero,t)),t,0.001)));
+ok('speedAtP interpolates',near(H.speedAtP(
+ [{p:0,s:1},{p:1,s:3}],0.5),2));
+ok('normalizeRamp clamps + pins endpoints',(()=>{
+ const r=H.normalizeRamp({points:[{p:.2,s:99},{p:.8,s:.01}]});
+ return r.points[0].p===0&&r.points[0].s===4&&
+  r.points[1].p===1&&r.points[1].s===0.1;})());
+ok('normalizeRamp rejects junk',H.normalizeRamp(null)===null&&
+ H.normalizeRamp({points:[{p:0,s:1}]})===null);
+const rev={id:'r',trimStart:2,trimEnd:6,speed:2,reverse:true};
+ok('reverse maps end to start',H.clipDur(rev)===2&&
+ H.sourceTime(rev,0)===6&&H.sourceTime(rev,1)===4&&
+ near(H.sourceTime(rev,2),2)&&H.instantSpeed(rev,1)===-2);
+ok('reverse localForSource',H.localForSource(rev,4)===1);
+const boom={id:'b',trimStart:0,trimEnd:3,speed:1,boomerang:true};
+ok('boomerang doubles and retraces',H.clipDur(boom)===6&&
+ [0,1.5,3,4.5,6].every((t,i)=>
+  near(H.sourceTime(boom,t),[0,1.5,3,1.5,0][i]))&&
+ H.instantSpeed(boom,4.5)===-1);
+const boomRev=Object.assign({},boom,{reverse:true});
+ok('boomerang+reverse starts at end',
+ H.sourceTime(boomRev,0)===3&&near(H.sourceTime(boomRev,6),3));
+const frz={id:'f',trimStart:1,trimEnd:5,speed:1,freeze:true,
+ freezeAt:2.5,freezeDur:2};
+ok('freeze holds frame + duration',H.clipDur(frz)===2&&
+ H.sourceTime(frz,0)===2.5&&H.sourceTime(frz,1.9)===2.5&&
+ H.instantSpeed(frz,1)===0&&H.localForSource(frz,2.5)===0&&
+ H.localForSource(frz,3)===null);
+ok('split ramp preserves total + curve',(()=>{
+ const parts=H.splitClip(hero,H.clipDur(hero)/2,'x');
+ return parts&&near(H.clipDur(parts[0])+H.clipDur(parts[1]),
+  H.clipDur(hero),0.001)&&near(parts[0].trimEnd,2)&&
+  near(parts[1].trimStart,2)&&H.rampPoints(parts[0])&&
+  H.rampPoints(parts[1]);})());
+ok('split reverse keeps direction + ranges',(()=>{
+ const parts=H.splitClip(rev,1,'x');
+ return parts&&parts[0].trimStart===4&&parts[0].trimEnd===6&&
+  parts[1].trimStart===2&&parts[1].trimEnd===4&&
+  parts.every(p=>p.reverse)&&
+  H.sourceTime(parts[0],0)===6&&H.sourceTime(parts[1],0)===4;})());
+ok('split freeze splits hold',(()=>{
+ const parts=H.splitClip(frz,0.8,'x');
+ return parts&&near(H.clipDur(parts[0]),0.8)&&
+  near(H.clipDur(parts[1]),1.2)&&
+  parts.every(p=>p.freeze&&p.freezeAt===2.5);})());
+ok('split boomerang refused',H.splitClip(boom,2,'x')===null);
+ok('trim reverse head cuts source end',(()=>{
+ const n=H.trimClip(rev,'left',0.5);
+ return n.trimStart===2&&n.trimEnd===5&&near(H.clipDur(n),1.5);})());
+ok('trim reverse tail extends toward source start',(()=>{
+ const n=H.trimClip(Object.assign({},rev,{duration:8}),'right',0.5);
+ return n.trimStart===1&&n.trimEnd===6;})());
+ok('trim freeze changes hold only',(()=>{
+ const n=H.trimClip(frz,'right',1.5);
+ return near(H.clipDur(n),3.5)&&n.trimStart===1&&n.trimEnd===5;})());
+ok('trim ramp head keeps curve shape',(()=>{
+ const n=H.trimClip(hero,'left',1);
+ return H.rampPoints(n)&&H.clipDur(n)<H.clipDur(hero)&&
+  near(H.clipDur(n),H.clipDur(hero)-1,0.02);})());
+ok('silence apply on reverse orders keeps backwards',(()=>{
+ const res=H.applySilenceToClips([rev],
+  {r:[{start:2,end:3},{start:4,end:6}]},()=>'n1');
+ return res.clips.length===2&&
+  res.clips[0].trimStart===4&&res.clips[0].trimEnd===6&&
+  res.clips[1].trimStart===2&&res.clips[1].trimEnd===3&&
+  res.clips.every(c=>c.reverse)&&
+  near(res.segments[0].oldStart,0)&&near(res.segments[0].oldEnd,1)&&
+  near(res.segments[1].oldStart,1.5)&&near(res.segments[1].newStart,1);})());
+ok('silence apply leaves freeze whole',(()=>{
+ const res=H.applySilenceToClips([frz],
+  {f:[{start:1,end:2}]},()=>'n1');
+ return res.clips.length===1&&res.clips[0].freeze;})());
+ok('beat auto-cut slices ramp + skips boomerang',(()=>{
+ const res=H.splitClipsAtTimes([hero,boom],[2,7,8],(()=>{let i=0;
+  return()=>'p'+(++i);})(),{minPiece:0.4});
+ const heroPieces=res.clips.filter(c=>!c.boomerang);
+ return res.skipped===1&&res.clips.some(c=>c.boomerang)&&
+  near(heroPieces.reduce((a,c)=>a+H.clipDur(c),0),
+   H.clipDur(hero),0.02);})());
+ok('transcript plan maps ramp keeps + blocks freeze',(()=>{
+ const plan=H.planTranscriptCuts([hero,frz],
+  [{start:1,end:2},{start:H.clipDur(hero)+0.5,
+    end:H.clipDur(hero)+1}]);
+ return plan.keepsById.h&&plan.keepsById.h.length===2&&
+  plan.blocked>0.4&&!plan.keepsById.f;})());
+ok('transcript plan reverse keep source range',(()=>{
+ const plan=H.planTranscriptCuts([rev],[{start:0,end:0.5}]);
+ return plan.keepsById.r.length===1&&
+  near(plan.keepsById.r[0].start,2)&&
+  near(plan.keepsById.r[0].end,5);})());
+ok('clipTimeBadge labels',H.clipTimeBadge(hero).label==='ramp'&&
+ H.clipTimeBadge(rev).label==='reverse · 2×'&&
+ H.clipTimeBadge(frz).label==='freeze'&&
+ H.clipTimeBadge({trimStart:0,trimEnd:2,speed:1})===null&&
+ H.clipTimeBadge({trimStart:0,trimEnd:2,speed:2}).label==='2×');
+ok('sourceLenForDur fits slot under ramp',(()=>{
+ const len=H.sourceLenForDur(hero,3);
+ const fitted=Object.assign({},hero,{trimEnd:len});
+ return near(H.clipDur(fitted),3,0.01);})());
+ok('replaceSlotClip keeps pacing with ramp',(()=>{
+ const slot=Object.assign({},hero,{id:'s',type:'sample',
+  slot:{label:'Slot',hint:'',filled:false}});
+ const n=H.replaceSlotClip(slot,{id:'m',type:'video',
+  name:'Mine',duration:30});
+ return near(H.clipDur(n),H.clipDur(hero),0.02)&&n.ramp;})());
+ok('timeFxActive',H.timeFxActive(hero)&&H.timeFxActive(rev)&&
+ !H.timeFxActive({trimStart:0,trimEnd:2,speed:2}));
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

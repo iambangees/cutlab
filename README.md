@@ -5,6 +5,22 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Speed & time
+
+The Clip tab now bends time. **Speed ramps** slow a clip right down on
+the moment and speed it back up: eight curve presets (Hero slow-mo,
+Speed up, Ease out, Fast in/out, Slow-mo intro, Beat pulse, Montage
+dip) with the resulting duration shown before you tap, plus a
+draggable graph and per-point sliders to shape your own. **Reverse**
+plays a clip backwards, **Boomerang** plays it forward then back
+again, and **Freeze frame** holds the frame at your playhead for as
+long as you like. Constant speed runs 0.1x-4x with a fine slider.
+Everything combines (a reversed hero slow-mo boomerang works), shows
+as a badge on the timeline, and renders in preview, cover picker and
+both export engines; fast export even reverses the clip sound.
+Slow sections hold source frames longer rather than inventing new
+ones, so deep slow-mo looks smoothest from 60fps+ footage.
+
 ## Colour grade
 
 The Filters tab now grades like a real editor. Eight **looks**

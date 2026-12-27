@@ -264,6 +264,21 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   overflow, real export with grade still green).
 - **Day 13 — Speed ramp + reverse + freeze.** Curve-based speed (slow-mo sections), reverse
   clip, freeze frame, boomerang loop. Frame interpolation explicitly out of scope.
+  ✅ **Done 2026-12-27.** Clip tab Speed studio: constant 0.1–4× (7 chips + fine slider),
+  8 ramp presets with curve diagrams + resulting duration (Hero slow-mo, Speed up, Ease out,
+  Fast in/out, Slow-mo intro, Beat pulse, Montage dip), draggable log-scale graph with
+  playhead line, per-point speed/position sliders, add-point-at-playhead (max 8), reverse,
+  boomerang and freeze-frame (captures playhead frame, 0.5–10s hold) — all combinable,
+  timeline badges, source/timeline/average/speed-at-playhead readouts, copy-setup-to-all,
+  reset. One exact time map (piecewise-linear speed over pass progress, analytic integral +
+  inverse) drives preview, cover and both exports; split/trim/silence/transcript/beat-cut/
+  duck/captions/template-swap all map through it (freeze/boomerang excluded from source-range
+  cuts with plain notes, never silently mangled). Fast export reverses clip audio and rides
+  the ramp rate curve; preview/realtime step backwards muted (browsers cannot play negative
+  rates), labelled in UI. Verified: 326/326 unit + 209/209 browser (hero midpoint 0.25×,
+  custom point, boomerang doubles, freeze pixel-identical frame, reversed-audio energy order
+  in the mix, real reverse+boomerang fast export 2.42s, no-emoji speed scan, 360px no
+  overflow).
 - **Day 14 — Hardening + delight.** Proxy preview for 4K, OPFS streaming export, project
   export/import file, crash recovery, onboarding tour, performance budget audit.
 
