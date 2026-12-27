@@ -1061,15 +1061,34 @@ function roundRect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,
 /* ---------- playback ---------- */
 function syncMedia(t,play){
  const at=H.clipAt(project.clips,t);
+ const activeEl=at&&mediaEls[at.clip.id]?mediaEls[at.clip.id].el:null;
  project.clips.forEach(c=>{const m=mediaEls[c.id];if(!m||c.type!=='video')return;
   if(at&&at.clip.id===c.id){const st=H.sourceTime(c,at.local);
-   if(Math.abs(m.el.currentTime-st)>.28)m.el.currentTime=st;
-   m.el.playbackRate=c.speed||1;
+   const spd=H.instantSpeed(c,at.local); /* Day 13 signed speed */
    const cfx=H.normalizeItemFx(c);
-   m.el.volume=H.clamp((c.volume==null?1:c.volume)*cfx.normGain*
-    (cfx.gateOn?H.gateGainAt(cfx.gateEnv,st,cfx.gateDb):1),0,1);
-   if(play&&m.el.paused)m.el.play().catch(()=>{});if(!play)m.el.pause();}
-  else if(!m.el.paused)m.el.pause();});
+   if(spd<=0){/* freeze or playing backwards: browsers cannot play
+      negative rates, so step the element frame by frame, muted.
+      Fast export renders this smooth with reversed sound. */
+    if(!m.el.paused)m.el.pause();
+    if(!m.el.seeking&&Math.abs(m.el.currentTime-st)>1/60)
+     try{m.el.currentTime=st;}catch(e){}
+    m.el.volume=0;}
+   else{
+    if(Math.abs(m.el.currentTime-st)>.28)m.el.currentTime=st;
+    m.el.playbackRate=H.clamp(spd,H.SPEED_MIN,H.SPEED_MAX);
+    m.el.volume=H.clamp((c.volume==null?1:c.volume)*cfx.normGain*
+     (cfx.gateOn?H.gateGainAt(cfx.gateEnv,st,cfx.gateDb):1),0,1);
+    if(play&&m.el.paused)m.el.play().catch(()=>{});if(!play)m.el.pause();}}
+  else if(m.el!==activeEl&&!m.el.paused)m.el.pause();});
+ /* Transition partner: hold its first frame (trimEnd when reversed,
+    the held frame when frozen) so the blend shows the right shot. */
+ if(at){const mix=H.transitionMix(at.local,at.dur,at.clip.transition);
+  const nx=mix&&project.clips[at.index+1];
+  const nm=nx&&nx.type==='video'?mediaEls[nx.id]:null;
+  if(nm&&nm.el!==activeEl){const want=H.sourceTime(nx,0);
+   if(!nm.el.paused)nm.el.pause();
+   if(!nm.el.seeking&&Math.abs(nm.el.currentTime-want)>.05)
+    try{nm.el.currentTime=want;}catch(e){}}}
  overlays().forEach(ov=>{const m=mediaEls[ov.id];if(!m||ov.type!=='video')return;
   if(t>=ov.start&&t<ov.start+ov.dur){const st=H.overlaySourceTime(ov,t);
    if(Math.abs(m.el.currentTime-st)>.28)m.el.currentTime=st;
@@ -1111,7 +1130,8 @@ function renderTimeline(){
   const i=document.createElement('i');i.style.left=(s*pxPerSec)+'px';ruler.appendChild(i);}
  const main=$('#trackMain');main.querySelectorAll('.tclip').forEach(n=>n.remove());
  let acc=0;project.clips.forEach(c=>{const d=H.clipDur(c);
-  const n=el('<div class="tclip'+(sel.id===c.id?' sel':'')+(c.slot&&!c.slot.filled?' slotEmpty':'')+'"><div class="thumb"></div><span class="cap"></span><span class="dur">'+H.fmtTime(d)+'</span><div class="handle l"></div><div class="handle r"></div></div>');
+  const badge=H.clipTimeBadge(c);
+  const n=el('<div class="tclip'+(sel.id===c.id?' sel':'')+(c.slot&&!c.slot.filled?' slotEmpty':'')+'"><div class="thumb"></div><span class="cap"></span>'+(badge?'<span class="timeBadge">'+I(badge.icon,11)+badge.label+'</span>':'')+'<span class="dur">'+H.fmtTime(d)+'</span><div class="handle l"></div><div class="handle r"></div></div>');
   n.style.left=(acc*pxPerSec)+'px';n.style.width=Math.max(28,d*pxPerSec-3)+'px';n.dataset.id=c.id;
   n.querySelector('.cap').textContent=c.name;
   const m=mediaEls[c.id];
@@ -1174,7 +1194,10 @@ function attachClipDrag(node,item,kind){
    if(kind==='clip'&&handle==='right'&&beatSnapOn()){
     const desiredEnd=clipStartTl+H.clipDur(orig)+dx;
     dx+=H.snapTime(desiredEnd,beatTimeList(),14/pxPerSec)-desiredEnd;}
-   if(kind==='clip'&&handle){const n=H.trimClip(orig,handle,dx);item.trimStart=n.trimStart;item.trimEnd=n.trimEnd;}
+   if(kind==='clip'&&handle){const n=H.trimClip(orig,handle,dx);
+    item.trimStart=n.trimStart;item.trimEnd=n.trimEnd;
+    item.ramp=n.ramp||null;item.speed=n.speed;
+    if(n.freezeDur!=null)item.freezeDur=n.freezeDur;}
    else if(kind==='overlay'&&handle==='right'){
     const maxDur=item.type==='video'?Math.max(.3,((item.duration||orig.dur)-(orig.trimStart||0))/(item.speed||1)):60;
     item.dur=H.clamp(orig.dur+dx,.3,maxDur);}
@@ -1227,6 +1250,7 @@ $('#splitBtn').onclick=async()=>{
    sel={kind:'overlay',id:b.id};refresh();save();toast('Overlay split','scissors');return;}
   return toast('Move playhead onto the overlay first','pip');}
  const at=H.clipAt(project.clips,playhead);if(!at)return toast('Move playhead onto a clip first');
+ if(at.clip.boomerang)return toast('Turn boomerang off to split this clip','boomerang');
  const parts=H.splitClip(at.clip,at.local,H.uid());if(!parts)return toast('Too close to clip edge to split');
  snapshot();project.clips.splice(at.index,1,parts[0],parts[1]);
  if(mediaEls[at.clip.id])mediaEls[parts[1].id]=mediaEls[at.clip.id];
@@ -1473,12 +1497,12 @@ async function analyseDuck(){
  let segs=[],source='',acc=0;
  for(const c of project.clips){
   const cd=H.clipDur(c);
-  if(c.type==='video'&&(c.volume==null||c.volume>0)){
+  if(c.type==='video'&&!c.freeze&&!c.boomerang&&(c.volume==null||c.volume>0)){
    try{const dec=await decodeMono(c.id);
     H.voiceSegmentsFromSamples(dec.samples,dec.sampleRate).forEach(g=>{
      const s=Math.max(g.start,c.trimStart),e=Math.min(g.end,c.trimEnd);
-     if(e>s)segs.push({start:acc+(s-c.trimStart)/(c.speed||1),
-      end:acc+(e-c.trimStart)/(c.speed||1)});});
+     if(e>s){const a0=acc+H.localForSource(c,s),a1=acc+H.localForSource(c,e);
+      segs.push({start:Math.min(a0,a1),end:Math.max(a0,a1)});}});
    }catch(err){/* no readable audio in this clip */}}
   acc+=cd;}
  if(segs.length)source='clip voice';
@@ -2020,6 +2044,302 @@ function renderOverlayProps(){
  bindBgPanel(box,ov,'overlay');
 }
 
+/* ---------- Day 13: speed studio (ramp + reverse + freeze +
+   boomerang) ---------- */
+function rampY(s,top,height){
+ const f=Math.log(H.clamp(s,H.SPEED_MIN,H.SPEED_MAX)/H.SPEED_MIN)/
+  Math.log(H.SPEED_MAX/H.SPEED_MIN);
+ return top+(1-f)*height;}
+function rampMiniSvg(points){
+ const pts=points.map(q=>(4+q.p*92).toFixed(1)+','+
+  rampY(q.s,4,36).toFixed(1)).join(' ');
+ const y1=rampY(1,4,36).toFixed(1);
+ return '<svg viewBox="0 0 100 44" aria-hidden="true">'+
+  '<line x1="4" y1="'+y1+'" x2="96" y2="'+y1+'" class="rampOneLine"/>'+
+  '<polyline points="'+pts+'" class="rampLine"/></svg>';}
+function rampGraphSvg(c,points){
+ const W=320,Hh=124,L=32,R=12,T=12,B=20;
+ const x=p=>L+p*(W-L-R),y=s=>rampY(s,T,Hh-T-B);
+ let grid='';
+ [0.25,0.5,1,2,4].forEach(s=>{
+  grid+='<line x1="'+L+'" y1="'+y(s).toFixed(1)+'" x2="'+(W-R)+
+   '" y2="'+y(s).toFixed(1)+'" class="'+(s===1?'rampOneLine':'rampGridLine')+'"/>'+
+   '<text x="'+(L-5)+'" y="'+(y(s)+3.5).toFixed(1)+'" class="rampAxis">'+s+'×</text>';});
+ const start=clipStartTime(c.id),local=playhead-start,dur=H.clipDur(c);
+ let marker='';
+ if(local>=0&&local<=dur&&!c.freeze){
+  let passLocal=local;const D=H.passDur(c);
+  if(c.boomerang&&passLocal>D)passLocal=2*D-passLocal;
+  const p=H.passOffsetAt(c,passLocal)/H.clipLen(c);
+  marker='<line id="rampPlay" x1="'+x(p).toFixed(1)+'" y1="'+T+
+   '" x2="'+x(p).toFixed(1)+'" y2="'+(Hh-B)+'" class="rampPlayLine"/>';}
+ const line=points.map(q=>x(q.p).toFixed(1)+','+y(q.s).toFixed(1)).join(' ');
+ const dots=points.map((q,i)=>'<circle class="rampDot" data-pt="'+i+
+  '" cx="'+x(q.p).toFixed(1)+'" cy="'+y(q.s).toFixed(1)+'" r="10">'+
+  '<title>Drag to shape the ramp</title></circle>').join('');
+ return '<svg id="rampGraph" viewBox="0 0 '+W+' '+Hh+'" role="img" '+
+  'aria-label="Speed ramp graph. Drag the dots, or use the point sliders below.">'+
+  grid+marker+'<polyline id="rampLine" points="'+line+'" class="rampLine big"/>'+
+  dots+'<text x="'+L+'" y="'+(Hh-5)+'" class="rampAxis">clip start</text>'+
+  '<text x="'+(W-R)+'" y="'+(Hh-5)+'" class="rampAxis end">clip end</text></svg>';}
+function fmtSpeed(s){return (Math.round(s*100)/100).toString()+'×';}
+function speedPanelHtml(c){
+ const pts=H.rampPoints(c),len=H.clipLen(c),dur=H.clipDur(c);
+ const avg=c.freeze?'held':fmtSpeed(len*(c.boomerang?2:1)/dur);
+ const start=clipStartTime(c.id),local=playhead-start;
+ const inClip=local>=0&&local<=dur;
+ const nowTxt=inClip?(c.freeze?'holding one frame':
+  fmtSpeed(Math.abs(H.instantSpeed(c,local)))+
+  (H.instantSpeed(c,local)<0?' backwards':' forwards')):'—';
+ let html='<div class="speedCard">'+
+  '<div class="propHead">'+I('gauge',15)+'Speed &amp; time'+
+  (H.timeFxActive(c)?'<span class="gradeBadge">'+
+   H.clipTimeBadge(c).label+'</span>':'')+'</div>'+
+  '<div class="silStatGrid">'+
+  '<div class="silStat"><b id="spSrc">'+H.fmtTime(len)+'</b><span>Source</span></div>'+
+  '<div class="silStat hot"><b id="spTl">'+H.fmtTime(dur)+'</b><span>On timeline</span></div>'+
+  '<div class="silStat"><b id="spAvg">'+avg+'</b><span>Average</span></div></div>'+
+  '<p class="note">'+I('timer',14)+'<span>Speed at playhead: <b id="spNow">'+
+  nowTxt+'</b>'+(inClip?'':' (move the playhead onto this clip)')+'</span></p>'+
+  '<div class="propHead">'+I('gauge',15)+'Constant speed</div>'+
+  '<div class="chiprow">'+[0.25,0.5,0.75,1,1.5,2,3].map(s=>
+   '<button data-constspeed="'+s+'" class="'+(!pts&&!c.freeze&&(c.speed||1)===s?'on':'')+'">'+
+   fmtSpeed(s)+(s===0.5?' slow-mo':'')+'</button>').join('')+'</div>'+
+  '<label><span class="sliderLabel"><span>Fine speed</span><b id="spConstVal">'+
+  fmtSpeed(c.speed||1)+'</b></span>'+
+  '<input type="range" id="spConst" min="0.1" max="4" step="0.05" value="'+
+  (c.speed||1)+'" aria-label="Constant speed"></label>'+
+  (pts?'<p class="note">'+I('curve',14)+'<span>A ramp is driving this clip. '+
+   'Tap a constant speed above to replace the ramp.</span></p>':'')+
+  '<div class="propHead">'+I('curve',15)+'Speed ramp</div>'+
+  '<div class="rampGrid">'+H.RAMP_PRESETS.map(pr=>{
+   const test=Object.assign({},c,{freeze:false,
+    ramp:{preset:pr.id,points:pr.points}});
+   const on=pts&&c.ramp&&c.ramp.preset===pr.id;
+   return '<button class="rampCard'+(on?' on':'')+'" data-ramp="'+pr.id+
+    '" title="'+pr.note+'">'+rampMiniSvg(pr.points)+'<b>'+pr.name+'</b>'+
+    '<small>'+H.fmtTime(len)+' → '+H.fmtTime(H.clipDur(test))+'</small></button>';
+  }).join('')+'</div>';
+ if(pts){
+  html+='<div class="rampGraphWrap">'+rampGraphSvg(c,pts)+'</div>'+
+   '<p class="note">'+I('move',14)+'<span>Drag the dots to shape your own '+
+   'curve'+(c.ramp.preset==='custom'?' (custom ramp)':'')+
+   '. Higher = faster. The white line is the playhead.</span></p>'+
+   pts.map((q,i)=>{
+    const name=i===0?'Start':i===pts.length-1?'End':'Point '+(i+1);
+    return '<div class="ptRow"><span class="ptName">'+name+'</span>'+
+     '<label class="ptSlider"><span class="sliderLabel"><span>Speed</span>'+
+     '<b data-pt-speed-val="'+i+'">'+fmtSpeed(q.s)+'</b></span>'+
+     '<input type="range" data-pt-speed="'+i+'" min="0.1" max="4" step="0.05" '+
+     'value="'+q.s+'" aria-label="'+name+' speed"></label>'+
+     (i>0&&i<pts.length-1?
+      '<label class="ptSlider"><span class="sliderLabel"><span>Position</span>'+
+      '<b data-pt-pos-val="'+i+'">'+Math.round(q.p*100)+'%</b></span>'+
+      '<input type="range" data-pt-pos="'+i+'" min="0.02" max="0.98" step="0.01" '+
+      'value="'+q.p+'" aria-label="'+name+' position"></label>'+
+      '<button class="ptDel" data-pt-del="'+i+'" title="Remove this point" '+
+      'aria-label="Remove '+name+'">'+I('trash',15)+'</button>'
+      :'<span class="ptFixed">'+(i===0?'0%':'100%')+'</span>')+'</div>';
+   }).join('')+
+   '<div class="row"><button id="spAddPt" '+(pts.length>=8?'disabled':'')+'>'+
+   I('plus',16)+' Add point'+(inClip?' at playhead':'')+'</button>'+
+   '<button id="spClearRamp">'+I('x',16)+' Back to constant</button></div>'+
+   '<p class="note">'+I('info',14)+'<span>Slow sections hold each source '+
+   'frame longer — no frames are invented, so deep slow-mo looks smoothest '+
+   'from 60fps or 120fps phone footage.</span></p>';
+ }
+ html+='<div class="propHead">'+I('boomerang',15)+'Time effects</div>'+
+  '<div class="timeFxGrid">'+
+  '<button class="timeFxCard'+(c.reverse?' on':'')+'" data-timefx="reverse">'+
+  I('rewind',20)+'<b>Reverse</b><small>Play this clip backwards</small></button>'+
+  '<button class="timeFxCard'+(c.boomerang?' on':'')+'" data-timefx="boomerang">'+
+  I('boomerang',20)+'<b>Boomerang</b><small>Forward, then back again</small></button>'+
+  '<button class="timeFxCard'+(c.freeze?' on':'')+'" data-timefx="freeze">'+
+  I('snowflake',20)+'<b>Freeze frame</b><small>Hold one frame</small></button>'+
+  '</div>';
+ if(c.freeze){
+  html+='<label><span class="sliderLabel"><span>Hold for</span><b id="spFreezeVal">'+
+   H.fmtTime(dur)+'</b></span>'+
+   '<input type="range" id="spFreezeDur" min="0.5" max="10" step="0.1" value="'+
+   dur+'" aria-label="Freeze hold duration"></label>'+
+   '<div class="chiprow">'+[1,2,3,5].map(s=>
+    '<button data-freezedur="'+s+'" class="'+(Math.abs(dur-s)<0.01?'on':'')+'">'+
+    s+'s hold</button>').join('')+'</div>'+
+   '<p class="note">'+I('snowflake',14)+'<span>Holding the frame at '+
+   H.fmtTime(H.sourceTime(c,0))+' of the source. To hold a different frame, '+
+   'turn freeze off, scrub to it, and turn freeze back on. Clip sound is '+
+   'silent while frozen; music and text keep playing. Speed, ramp, reverse '+
+   'and boomerang are stored but ignored until freeze is off.</span></p>';
+ }
+ if((c.reverse||c.boomerang)&&!c.freeze){
+  html+='<p class="note">'+I('info',14)+'<span>Preview steps backwards '+
+   'frame by frame with clip sound muted — browsers cannot play video in '+
+   'reverse. Fast export renders it smooth with the sound reversed too; '+
+   'realtime export steps like the preview.</span></p>';
+ }
+ if(c.type==='image'){
+  html+='<p class="note">'+I('image',14)+'<span>This is a photo, so it holds '+
+   'still either way — speed only changes how long it stays on screen.</span></p>';
+ }
+ html+='<div class="row">'+
+  (project.clips.length>1?'<button id="spApplyAll">'+I('copy',16)+
+   ' Copy setup to all clips</button>':'')+
+  (H.timeFxActive(c)||(c.speed||1)!==1?
+   '<button id="spReset">'+I('rotate',16)+' Reset time</button>':'')+
+  '</div></div>';
+ return html;}
+function updateSpeedReadout(c){
+ const len=H.clipLen(c),dur=H.clipDur(c);
+ const set=(id,v)=>{const n=$(id);if(n)n.textContent=v;};
+ set('#spSrc',H.fmtTime(len));set('#spTl',H.fmtTime(dur));
+ set('#spAvg',c.freeze?'held':fmtSpeed(len*(c.boomerang?2:1)/dur));
+ const local=playhead-clipStartTime(c.id);
+ set('#spNow',(local>=0&&local<=dur)?
+  (c.freeze?'holding one frame':
+   fmtSpeed(Math.abs(H.instantSpeed(c,local)))+
+   (H.instantSpeed(c,local)<0?' backwards':' forwards')):'—');}
+function redrawRampGraph(c){
+ const pts=H.rampPoints(c),svg=$('#rampGraph');
+ if(!pts||!svg)return;
+ const W=320,Hh=124,L=32,R=12,T=12,B=20;
+ const x=p=>L+p*(W-L-R),y=s=>rampY(s,T,Hh-T-B);
+ const line=$('#rampLine');
+ if(line)line.setAttribute('points',
+  pts.map(q=>x(q.p).toFixed(1)+','+y(q.s).toFixed(1)).join(' '));
+ svg.querySelectorAll('.rampDot').forEach((dot,i)=>{
+  if(!pts[i])return;
+  dot.setAttribute('cx',x(pts[i].p).toFixed(1));
+  dot.setAttribute('cy',y(pts[i].s).toFixed(1));});}
+function bindSpeedPanel(c){
+ const box=$('#clipProps');if(!box)return;
+ $$('#clipProps [data-constspeed]').forEach(b=>b.onclick=()=>{
+  snapshot();c.speed=parseFloat(b.dataset.constspeed);c.ramp=null;
+  refresh();render(playhead);syncMedia(playhead,false);save();});
+ const constSlider=$('#spConst');
+ if(constSlider)constSlider.oninput=e=>{
+  c.speed=parseFloat(e.target.value);c.ramp=null;
+  const v=$('#spConstVal');if(v)v.textContent=fmtSpeed(c.speed);
+  renderTimeline();updateSpeedReadout(c);render(playhead);save();};
+ if(constSlider)constSlider.onchange=()=>{refresh();save();};
+ $$('#clipProps [data-ramp]').forEach(b=>b.onclick=()=>{
+  const pr=H.rampPreset(b.dataset.ramp);if(!pr)return;
+  snapshot();
+  c.ramp={preset:pr.id,points:pr.points.map(q=>({p:q.p,s:q.s}))};
+  refresh();render(playhead);syncMedia(playhead,false);save();
+  toast(pr.name+' ramp on — press play, or drag the dots','curve');});
+ $$('#clipProps [data-timefx]').forEach(b=>b.onclick=()=>{
+  const kind=b.dataset.timefx;snapshot();
+  if(kind==='freeze'&&!c.freeze){
+   const local=playhead-clipStartTime(c.id),dur=H.clipDur(c);
+   c.freezeAt=(local>=0&&local<=dur)?H.sourceTime(c,local)
+    :(c.reverse?c.trimEnd:c.trimStart);
+   if(!c.freezeDur)c.freezeDur=2;
+   c.freeze=true;
+  }else c[kind]=!c[kind];
+  refresh();render(playhead);syncMedia(playhead,false);save();});
+ $$('#clipProps [data-freezedur]').forEach(b=>b.onclick=()=>{
+  snapshot();c.freezeDur=parseFloat(b.dataset.freezedur);
+  refresh();save();});
+ const fd=$('#spFreezeDur');
+ if(fd)fd.oninput=e=>{c.freezeDur=parseFloat(e.target.value);
+  const v=$('#spFreezeVal');if(v)v.textContent=H.fmtTime(c.freezeDur);
+  renderTimeline();updateSpeedReadout(c);save();};
+ if(fd)fd.onchange=()=>{refresh();save();};
+ /* ramp point sliders */
+ $$('#clipProps [data-pt-speed]').forEach(inp=>{
+  inp.oninput=e=>{const i=+e.target.dataset.ptSpeed,pts=H.rampPoints(c);
+   if(!pts||!pts[i])return;
+   pts[i].s=parseFloat(e.target.value);
+   c.ramp={preset:'custom',points:pts};
+   const v=box.querySelector('[data-pt-speed-val="'+i+'"]');
+   if(v)v.textContent=fmtSpeed(pts[i].s);
+   redrawRampGraph(c);renderTimeline();updateSpeedReadout(c);save();};
+  inp.onchange=()=>{refresh();save();};});
+ $$('#clipProps [data-pt-pos]').forEach(inp=>{
+  inp.oninput=e=>{const i=+e.target.dataset.ptPos,pts=H.rampPoints(c);
+   if(!pts||!pts[i])return;
+   pts[i].p=H.clamp(parseFloat(e.target.value),
+    pts[i-1].p+0.03,pts[i+1].p-0.03);
+   c.ramp={preset:'custom',points:pts};
+   const v=box.querySelector('[data-pt-pos-val="'+i+'"]');
+   if(v)v.textContent=Math.round(pts[i].p*100)+'%';
+   redrawRampGraph(c);renderTimeline();updateSpeedReadout(c);save();};
+  inp.onchange=()=>{refresh();save();};});
+ $$('#clipProps [data-pt-del]').forEach(b=>b.onclick=()=>{
+  const pts=H.rampPoints(c);if(!pts||pts.length<=2)return;
+  snapshot();pts.splice(+b.dataset.ptDel,1);
+  c.ramp={preset:'custom',points:pts};refresh();save();});
+ const addPt=$('#spAddPt');
+ if(addPt)addPt.onclick=()=>{
+  const pts=H.rampPoints(c);if(!pts||pts.length>=8)return;
+  const local=playhead-clipStartTime(c.id),dur=H.clipDur(c);
+  let p;
+  if(local>=0&&local<=dur&&!c.freeze){
+   let passLocal=local;const D=H.passDur(c);
+   if(c.boomerang&&passLocal>D)passLocal=2*D-passLocal;
+   p=H.passOffsetAt(c,passLocal)/H.clipLen(c);
+  }else{let best=0,gap=0;
+   for(let i=0;i<pts.length-1;i++)
+    if(pts[i+1].p-pts[i].p>gap){gap=pts[i+1].p-pts[i].p;best=i;}
+   p=(pts[best].p+pts[best+1].p)/2;}
+  p=H.clamp(p,0.03,0.97);
+  if(pts.some(q=>Math.abs(q.p-p)<0.03))
+   return toast('There is already a point there','curve');
+  snapshot();
+  pts.push({p:p,s:H.speedAtP(pts,p)});
+  pts.sort((a,b)=>a.p-b.p);
+  c.ramp={preset:'custom',points:pts};refresh();save();};
+ const clearRamp=$('#spClearRamp');
+ if(clearRamp)clearRamp.onclick=()=>{
+  snapshot();
+  c.speed=H.clamp(Math.round(H.clipLen(c)/H.passDur(c)*20)/20,
+   H.SPEED_MIN,H.SPEED_MAX);
+  c.ramp=null;refresh();render(playhead);save();
+  toast('Constant '+fmtSpeed(c.speed)+' — the ramp average','gauge');};
+ /* drag the graph dots */
+ const svg=$('#rampGraph');
+ if(svg)svg.querySelectorAll('.rampDot').forEach(dot=>{
+  dot.addEventListener('pointerdown',e=>{
+   e.preventDefault();
+   const i=+dot.dataset.pt;let snapped=false;
+   const move=ev=>{
+    const pts=H.rampPoints(c);if(!pts||!pts[i])return;
+    if(!snapped){snapshot();snapped=true;}
+    const r=svg.getBoundingClientRect();
+    const gx=(ev.clientX-r.left)/r.width*320;
+    const gy=(ev.clientY-r.top)/r.height*124;
+    const f=H.clamp(1-(gy-12)/(124-12-20),0,1);
+    pts[i].s=H.clamp(Math.round(
+     H.SPEED_MIN*Math.pow(H.SPEED_MAX/H.SPEED_MIN,f)*20)/20,
+     H.SPEED_MIN,H.SPEED_MAX);
+    if(i>0&&i<pts.length-1)
+     pts[i].p=H.clamp((gx-32)/(320-32-12),
+      pts[i-1].p+0.03,pts[i+1].p-0.03);
+    c.ramp={preset:'custom',points:pts};
+    redrawRampGraph(c);renderTimeline();updateSpeedReadout(c);save();};
+   const up=()=>{window.removeEventListener('pointermove',move);
+    window.removeEventListener('pointerup',up);
+    if(snapped){refresh();save();}};
+   window.addEventListener('pointermove',move);
+   window.addEventListener('pointerup',up);});});
+ const applyAll=$('#spApplyAll');
+ if(applyAll)applyAll.onclick=()=>{
+  snapshot();
+  project.clips.forEach(o=>{if(o.id===c.id)return;
+   o.speed=c.speed;
+   o.ramp=c.ramp?JSON.parse(JSON.stringify(c.ramp)):null;
+   o.reverse=!!c.reverse;o.boomerang=!!c.boomerang;});
+  refresh();render(playhead);save();
+  toast('Speed setup copied to '+project.clips.length+' clips '+
+   '(freeze frames stay per-clip)','copy');};
+ const reset=$('#spReset');
+ if(reset)reset.onclick=()=>{
+  snapshot();c.speed=1;c.ramp=null;c.reverse=false;
+  c.boomerang=false;c.freeze=false;
+  refresh();render(playhead);syncMedia(playhead,false);save();};
+}
+
+
 function renderProps(){
  const c=selClip()||project.clips[0];
  const thumbBg=c?(c.type==='sample'?'linear-gradient(135deg,hsl('+c.hue+',85%,55%),hsl('+((c.hue+70)%360)+',85%,35%))'
@@ -2039,7 +2359,7 @@ function renderProps(){
    (c.slot.filled?' — filled':' — placeholder slot')+'</b><small>'+esc(c.slot.hint||'')+
    '</small><button class="big" id="cpReplace">'+I('swap',17)+
    (c.slot.filled?' Swap different media':' Replace with my video / photo')+'</button></div>':'')+
-  '<div class="propHead">'+I('gauge',15)+'Speed</div><div class="chiprow">'+[0.5,1,1.5,2].map(s=>'<button data-speed="'+s+'" class="'+(c.speed===s?'on':'')+'">'+s+'×'+(s===0.5?' slow-mo':'')+'</button>').join('')+'</div>'+
+  speedPanelHtml(c)+
   '<div class="propHead">'+I('transition',15)+'Transition to next</div><div class="chiprow">'+H.TRANSITIONS.map(t=>'<button data-tr="'+t+'" class="'+(c.transition===t?'on':'')+'">'+t+'</button>').join('')+'</div>'+
   '<div class="propHead">'+I('wand',15)+'Clip effect</div><div class="chiprow">'+EFFECT_NAMES.map(([k,n])=>'<button data-fx="'+k+'" class="'+((c.effect||'none')===k?'on':'')+'">'+n+'</button>').join('')+'</div>'+
   '<label>Zoom <input type="range" id="cpZoom" min="1" max="2.5" step="0.05" value="'+(c.zoom||1)+'"></label>'+
@@ -2048,7 +2368,7 @@ function renderProps(){
   bgPanelHtml(c,'clip')+
   '<p class="note">'+I('trim',14)+'<span>'+c.name+' · '+H.fmtTime(H.clipDur(c))+' on timeline. Drag clip edges to trim, drag clip to reorder.</span></p>'
   :emptyState('film','Select a clip on the timeline to edit its speed, transition and effects.');
- if(c){$$('#clipProps [data-speed]').forEach(b=>b.onclick=()=>{snapshot();c.speed=parseFloat(b.dataset.speed);refresh();save();});
+ if(c){bindSpeedPanel(c);
   $$('#clipProps [data-tr]').forEach(b=>b.onclick=()=>{snapshot();c.transition=b.dataset.tr;renderProps();render(playhead);save();});
   $$('#clipProps [data-fx]').forEach(b=>b.onclick=()=>{snapshot();c.effect=b.dataset.fx;renderProps();render(playhead);save();});
   $('#cpZoom').oninput=e=>{c.zoom=parseFloat(e.target.value);render(playhead);save();};
@@ -2158,15 +2478,19 @@ function silenceTargets(){
  const targets=[],skipped=[];
  const mkClip=c=>({kind:'clip',item:c,id:c.id,name:c.name,rangeStart:c.trimStart,rangeEnd:c.trimEnd,
   tlStart:clipStartTime(c.id),speed:c.speed||1});
- if(sil.scope==='all')project.clips.forEach(c=>c.type==='video'?targets.push(mkClip(c)):skipped.push(c));
+ /* Freeze/boomerang clips cannot be silence-cut (no source-range
+    sub-clip form); reverse and ramp clips map through the time map. */
+ const usable=c=>c.type==='video'&&!c.freeze&&!c.boomerang;
+ if(sil.scope==='all')project.clips.forEach(c=>usable(c)?targets.push(mkClip(c)):skipped.push(c));
  else if(sel.kind==='audio'){const a=project.audios.find(x=>x.id===sel.id);
   if(a)targets.push({kind:'audio',item:a,id:a.id,name:a.name,rangeStart:a.offset||0,
    rangeEnd:(a.offset||0)+a.dur,tlStart:a.start,speed:1});}
  else{const c=selClip()||project.clips[0];
-  if(c){if(c.type==='video')targets.push(mkClip(c));else skipped.push(c);}}
+  if(c){if(usable(c))targets.push(mkClip(c));else skipped.push(c);}}
  return{targets:targets,skipped:skipped};}
 function silKey(){const t=silenceTargets().targets;
- return sil.scope+'|'+t.map(x=>x.id+':'+x.rangeStart.toFixed(3)+'-'+x.rangeEnd.toFixed(3)).join(',');}
+ return sil.scope+'|'+t.map(x=>x.id+':'+x.rangeStart.toFixed(3)+'-'+x.rangeEnd.toFixed(3)+
+  ':'+(x.item?JSON.stringify([x.item.speed||1,x.item.ramp||null,!!x.item.reverse]):'')).join(',');}
 async function analyseSilence(){
  const found=silenceTargets();
  if(!found.targets.length){toast('Select a video clip or audio first','info');return;}
@@ -2185,11 +2509,16 @@ function computeSilence(){
   t.det=H.detectSilences(t.decoded.samples,t.decoded.sampleRate,
    {start:t.rangeStart,end:t.rangeEnd,thresholdDb:sil.thr,minSilence:sil.min,keepGap:sil.pad});
   a.totalCuts+=t.det.silences.length;
-  a.totalRemoved+=t.det.removed/t.speed;
-  a.analysedDur+=(t.rangeEnd-t.rangeStart)/t.speed;
-  t.det.silences.forEach(s=>a.cuts.push({name:t.name,
-   tlStart:t.tlStart+(s.start-t.rangeStart)/t.speed,
-   tlEnd:t.tlStart+(s.end-t.rangeStart)/t.speed}));
+  const tlOf=src=>t.kind==='clip'
+   ?t.tlStart+H.localForSource(t.item,src)
+   :t.tlStart+(src-t.rangeStart)/t.speed;
+  a.analysedDur+=t.kind==='clip'?H.clipDur(t.item)
+   :(t.rangeEnd-t.rangeStart)/t.speed;
+  t.det.silences.forEach(s=>{
+   const a0=tlOf(s.start),a1=tlOf(s.end);
+   a.totalRemoved+=Math.abs(a1-a0);
+   a.cuts.push({name:t.name,
+    tlStart:Math.min(a0,a1),tlEnd:Math.max(a0,a1)});});
  }
  a.cuts.sort((x,y)=>x.tlStart-y.tlStart);}
 function drawSilWave(t){
@@ -2217,7 +2546,8 @@ function drawSilWave(t){
   c.fillStyle=inSilence?'#ff8db8':'#b79cff';
   const h=Math.max(3,mx*(Hh-14));
   c.fillRect(i*bw+0.5,(Hh-h)/2,Math.max(1,bw-1),h);}
- const srcNow=t.rangeStart+(playhead-t.tlStart)*t.speed;
+ const srcNow=t.kind==='clip'?H.sourceTime(t.item,playhead-t.tlStart)
+  :t.rangeStart+(playhead-t.tlStart)*t.speed;
  if(srcNow>=t.rangeStart&&srcNow<=t.rangeEnd){
   const x=(srcNow-t.rangeStart)/(t.rangeEnd-t.rangeStart)*W;
   c.fillStyle='#fff';c.fillRect(x-1,0,2,Hh);}}
@@ -2244,11 +2574,11 @@ function renderSilencePanel(){
    :'This selection has no voice track to analyse. Select a video clip'+(project.audios.length?', or tap an audio clip on the timeline':'')+'.')+'</span>';
  }else if(sil.scope==='all'){
   targetEl.innerHTML=I('film',14)+'<span>'+found.targets.length+' video clip'+(found.targets.length>1?'s':'')+' will be analysed'+
-   (found.skipped.length?' ('+found.skipped.length+' photo/sample skipped)':'')+'.</span>';
+   (found.skipped.length?' ('+found.skipped.length+' photo/sample/freeze/boomerang skipped)':'')+'.</span>';
  }else{
   const t=found.targets[0];
   targetEl.innerHTML=I(t.kind==='audio'?'music':'film',14)+'<span>Selected '+(t.kind==='audio'?'audio':'clip')+': <b></b> · '+
-   H.fmtTime((t.rangeEnd-t.rangeStart)/t.speed)+'</span>';
+   H.fmtTime(t.kind==='clip'?H.clipDur(t.item):(t.rangeEnd-t.rangeStart)/t.speed)+'</span>';
   targetEl.querySelector('b').textContent=t.name;
  }
  const analyseBtn=$('#silAnalyse'),applyBtn=$('#silApply');
@@ -2342,7 +2672,9 @@ $('#silWave').addEventListener('pointerdown',e=>{
  const rect=e.currentTarget.getBoundingClientRect();
  const frac=H.clamp((e.clientX-rect.left)/rect.width,0,1);
  const src=t.rangeStart+frac*(t.rangeEnd-t.rangeStart);
- pause();playhead=H.clamp(t.tlStart+(src-t.rangeStart)/t.speed,0,total());
+ pause();playhead=H.clamp(t.kind==='clip'
+  ?t.tlStart+H.localForSource(t.item,src)
+  :t.tlStart+(src-t.rangeStart)/t.speed,0,total());
  render(playhead);syncMedia(playhead,false);renderSilencePanel();});
 
 /* ---------- Day 2: beat markers + snap + auto-cut ---------- */
@@ -2463,7 +2795,8 @@ async function applyAutoCut(){
  const res=H.splitClipsAtTimes(project.clips,times,H.uid,
   {minPiece:beatUI.minPiece,onlyId:beatUI.scope==='selected'?(selClip()||{}).id:null,
    keepTransition:beatUI.keepTr});
- if(!res.cuts){toast('No beats fall inside the clips at this spacing','info');return;}
+ if(!res.cuts){toast(res.skipped?'Boomerang clips cannot be auto-cut — turn boomerang off first'
+   :'No beats fall inside the clips at this spacing','info');return;}
  snapshot();
  for(const p of res.pieces)if(p.id!==p.fromId){
   if(mediaEls[p.fromId])mediaEls[p.id]=mediaEls[p.fromId];
@@ -2471,7 +2804,8 @@ async function applyAutoCut(){
  project.clips=res.clips;
  sel={kind:'clip',id:project.clips[0]&&project.clips[0].id};
  refresh();save();
- toast('Auto-cut done: '+res.cuts+' cut'+(res.cuts>1?'s':'')+' on the beat. Undo restores.','scissors');}
+ toast('Auto-cut done: '+res.cuts+' cut'+(res.cuts>1?'s':'')+' on the beat'+
+  (res.skipped?' ('+res.skipped+' boomerang clip skipped)':'')+'. Undo restores.','scissors');}
 $('#beatAnalyse').onclick=analyseBeats;
 $('#beatBpm').addEventListener('input',e=>setBeatBpm(parseFloat(e.target.value),true));
 $('#beatNudge').addEventListener('input',e=>{
@@ -2514,28 +2848,48 @@ function captions(){if(!project.captions)project.captions=defaultCaptions();retu
 function captionTargets(){
  const targets=[];
  const mkClip=c=>({kind:'clip',item:c,id:c.id,name:c.name,rangeStart:c.trimStart,
-  rangeEnd:c.trimEnd,tlStart:clipStartTime(c.id),speed:c.speed||1});
- if(capUI.scope==='all')project.clips.forEach(c=>{if(c.type==='video')targets.push(mkClip(c));});
+  rangeEnd:c.trimEnd,tlStart:clipStartTime(c.id),speed:c.speed||1,
+  dur:H.clipDur(c)});
+ /* Reversed/boomerang speech is backwards and a freeze has no
+    speech to hear, so those clips are left out of transcription.
+    Ramp clips transcribe through the time map. */
+ const usable=c=>c.type==='video'&&!c.reverse&&!c.boomerang&&!c.freeze;
+ if(capUI.scope==='all')project.clips.forEach(c=>{if(usable(c))targets.push(mkClip(c));});
  else if(capUI.scope==='audio'){const a=(sel.kind==='audio'&&project.audios.find(x=>x.id===sel.id))||project.audios[0];
   if(a)targets.push({kind:'audio',item:a,id:a.id,name:a.name,rangeStart:a.offset||0,
    rangeEnd:(a.offset||0)+a.dur,tlStart:a.start,speed:1});}
  else{const c=selClip()||project.clips.find(x=>x.type==='video');
-  if(c&&c.type==='video')targets.push(mkClip(c));}
+  if(c&&usable(c))targets.push(mkClip(c));}
  return targets;}
+function captionSkipped(){
+ return project.clips.filter(c=>c.type==='video'&&
+  (c.reverse||c.boomerang||c.freeze)).length;}
 /* Assemble one 16kHz mono timeline buffer from the targets so
    transcript times land directly on the timeline (speed-aware). */
 async function buildCaptionAudio(targets){
  const sr=16000;
- let end=0;targets.forEach(t=>{end=Math.max(end,t.tlStart+(t.rangeEnd-t.rangeStart)/t.speed);});
+ let end=0;targets.forEach(t=>{end=Math.max(end,t.tlStart+
+  (t.kind==='clip'?t.dur:(t.rangeEnd-t.rangeStart)/t.speed));});
  if(end>900)throw new Error('That is over 15 minutes of audio — caption it in shorter pieces so the phone does not choke.');
  const buf=new Float32Array(Math.ceil(end*sr));
  for(const t of targets){
   const dec=await decodeMono(t.id);
-  const a=Math.floor(t.rangeStart*dec.sampleRate),b=Math.min(dec.samples.length,Math.ceil(t.rangeEnd*dec.sampleRate));
-  const slice=dec.samples.subarray(Math.max(0,a),Math.max(a,b));
-  const rs=H.resampleLinear(slice,dec.sampleRate/t.speed,sr);
   const off=Math.floor(t.tlStart*sr);
-  for(let i=0;i<rs.length&&off+i<buf.length;i++)buf[off+i]+=rs[i];
+  if(t.kind==='clip'){
+   /* Sample through the time map so ramped speech lands at the
+      right timeline moment (linear interpolation, mono). */
+   const n=Math.floor(t.dur*sr),ds=dec.samples,dsr=dec.sampleRate;
+   for(let i=0;i<n&&off+i<buf.length;i++){
+    const pos=H.sourceTime(t.item,i/sr)*dsr;
+    const i0=Math.floor(pos),f=pos-i0;
+    const v0=ds[i0]||0,v1=ds[i0+1]||0;
+    buf[off+i]+=v0+(v1-v0)*f;}
+  }else{
+   const a=Math.floor(t.rangeStart*dec.sampleRate),b=Math.min(dec.samples.length,Math.ceil(t.rangeEnd*dec.sampleRate));
+   const slice=dec.samples.subarray(Math.max(0,a),Math.max(a,b));
+   const rs=H.resampleLinear(slice,dec.sampleRate/t.speed,sr);
+   for(let i=0;i<rs.length&&off+i<buf.length;i++)buf[off+i]+=rs[i];
+  }
  }
  /* gentle peak normalise: quiet phone recordings transcribe better */
  let peak=0;for(let i=0;i<buf.length;i++)peak=Math.max(peak,Math.abs(buf[i]));
@@ -2692,9 +3046,12 @@ function renderCaptionPanel(){
    ?'No audio track yet. Add voice audio, or transcribe the video clips instead.'
    :'No video clip with speech selected. Add a talking video first.')+'</span>';
  }else{
-  const dur=targets.reduce((a,t)=>a+(t.rangeEnd-t.rangeStart)/t.speed,0);
+  const dur=targets.reduce((a,t)=>a+(t.kind==='clip'?t.dur:(t.rangeEnd-t.rangeStart)/t.speed),0);
+  const skipped=capUI.scope==='audio'?0:captionSkipped();
   targetEl.innerHTML=I('captions',14)+'<span>'+targets.length+' source'+(targets.length>1?'s':'')+
-   ' · '+H.fmtTime(dur)+' of audio will be transcribed on this device.</span>';
+   ' · '+H.fmtTime(dur)+' of audio will be transcribed on this device.'+
+   (skipped?' '+skipped+' reverse/boomerang/freeze clip'+(skipped>1?'s are':' is')+
+    ' skipped — backwards speech cannot be transcribed.':'')+'</span>';
  }
  const model=H.captionModel(capUI.model);
  $('#capModels').innerHTML=H.CAPTION_MODELS.map(m=>
@@ -2909,6 +3266,8 @@ function renderTranscriptPanel(){
    H.fmtTime(plan.newDuration)+'.'+
    (plan.skipped>0.05?' '+plan.skipped.toFixed(1)+
     's of the selection sits outside the video clips and will not be cut.':'')+
+   (plan.blocked>0.05?' '+plan.blocked.toFixed(1)+
+    's sits on freeze/boomerang clips, which stay whole — turn those off to cut there.':'')+
    '</span></p>':'')+
   (cap.wordTimed?'':'<p class="note">'+I('alert',14)+
    '<span>Word timings are estimated inside each caption line, so cuts land '+
@@ -3250,7 +3609,7 @@ async function downloadCover(){
    Audio is mixed offline (music fades + clip audio) and encoded once.
    Any failure falls back to realtime recording with a plain note —
    except cancel, which always means cancel. */
-function projectHasAudio(){return project.audios.length>0||project.clips.some(c=>c.type==='video'&&(c.volume==null||c.volume>0))||overlays().some(o=>o.type==='video'&&o.volume>0);}
+function projectHasAudio(){return project.audios.length>0||project.clips.some(c=>c.type==='video'&&!c.freeze&&(c.volume==null||c.volume>0))||overlays().some(o=>o.type==='video'&&o.volume>0);}
 function exportFormatLabel(mime){
  const pick=fastProbe&&fastProbe.pick;
  if(expUI.engine!=='realtime'&&pick)return pick.ext.toUpperCase();
@@ -3313,6 +3672,18 @@ function duckGainTimeline(t,item){
    normalise) + video clip audio (trim, speed, volume, EQ, gate,
    normalise) rendered to one stereo buffer. Sources that fail to
    decode are counted and reported, never silently dropped. */
+/* Copy of a buffer segment played backwards (Day 13 reverse audio
+   for fast export; preview/realtime stay muted while backwards). */
+function reversedSegmentBuffer(oc,buf,startSec,endSec){
+ const sr=buf.sampleRate;
+ const a=Math.max(0,Math.floor(startSec*sr));
+ const b=Math.min(buf.length,Math.ceil(endSec*sr));
+ const len=Math.max(1,b-a);
+ const out=oc.createBuffer(buf.numberOfChannels,len,sr);
+ for(let ch=0;ch<buf.numberOfChannels;ch++){
+  const d=buf.getChannelData(ch),o=out.getChannelData(ch);
+  for(let i=0;i<len;i++)o[i]=d[b-1-i]||0;}
+ return out;}
 async function buildAudioMix(dur){
  const sr=48000;
  if(dur>900)throw new Error('Video is over 15 minutes — fast export audio mix would need too much memory');
@@ -3332,16 +3703,37 @@ async function buildAudioMix(dur){
  let acc=0;
  for(const c of project.clips){
   const cd=H.clipDur(c),start=acc;acc+=cd;
-  if(c.type!=='video'||(c.volume!=null&&c.volume<=0))continue;
+  if(c.type!=='video'||c.freeze||(c.volume!=null&&c.volume<=0))continue;
   try{const buf=await decodeBlobAudio(oc,c.id);
    if(!buf||!buf.length){continue;} /* video with no audio track: normal, not a skip */
-   const src=oc.createBufferSource();src.buffer=buf;src.playbackRate.value=c.speed||1;
    const g=oc.createGain();const cvol=H.clamp(c.volume==null?1:c.volume,0,1);
    const cfx=H.normalizeItemFx(c);
    setGainCurve(g,start,cd,local=>cvol*cfx.normGain*
-    (cfx.gateOn?H.gateGainAt(cfx.gateEnv,c.trimStart+local*(c.speed||1),cfx.gateDb):1));
-   connectEq(oc,src,c,g);g.connect(oc.destination);
-   src.start(start,c.trimStart,cd*(c.speed||1));sources++;
+    (cfx.gateOn?H.gateGainAt(cfx.gateEnv,H.sourceTime(c,local),cfx.gateDb):1));
+   g.connect(oc.destination);
+   if(!H.timeFxActive(c)){
+    const src=oc.createBufferSource();src.buffer=buf;
+    src.playbackRate.value=c.speed||1;
+    connectEq(oc,src,c,g);
+    src.start(start,c.trimStart,cd*(c.speed||1));sources++;
+   }else{
+    /* Ramp/reverse/boomerang: one source per pass, rate curve from
+       the time map, reversed segment buffer when playing backwards. */
+    const D=H.passDur(c),passes=c.boomerang?[0,1]:[0];
+    for(const pass of passes){
+     const backwards=!!c.reverse!==(pass===1);
+     const src=oc.createBufferSource();
+     src.buffer=backwards
+      ?reversedSegmentBuffer(oc,buf,c.trimStart,c.trimEnd):buf;
+     const n=Math.max(2,Math.ceil(D/.05)+1),curve=new Float32Array(n);
+     for(let i=0;i<n;i++)
+      curve[i]=Math.abs(H.instantSpeed(c,pass*D+i/(n-1)*D))||0.1;
+     src.playbackRate.setValueCurveAtTime(curve,start+pass*D,Math.max(D,.01));
+     connectEq(oc,src,c,g);
+     src.start(start+pass*D,backwards?0:c.trimStart);
+     src.stop(start+(pass+1)*D);sources++;
+    }
+   }
   }catch(e){/* undecodable clip audio (often: no audio track) — realtime keeps it if present */
    skipped++;}}
  for(const ov of overlays()){
@@ -3375,7 +3767,7 @@ async function seekFrameSources(t){
  const mix=H.transitionMix(at.local,at.dur,at.clip.transition);
  const nx=mix&&project.clips[at.index+1];
  if(nx&&nx.type==='video'){const nm=mediaEls[nx.id];
-  if(nm){nm.el.pause();jobs.push(seekElement(nm.el,nx.trimStart));}}
+  if(nm){nm.el.pause();jobs.push(seekElement(nm.el,H.sourceTime(nx,0)));}}
  for(const ov of H.overlayAt(overlays(),t)){
   if(ov.type!=='video')continue;
   const om=mediaEls[ov.id];
@@ -3589,7 +3981,8 @@ document.addEventListener('keydown',e=>{
  background:{seg:()=>seg,panel:bgPanelHtml,loadSegmenter,segmentItem,bgOf},
   templates:{load:loadTemplate,render:renderTemplates,slots:()=>H.templateSlots(project)},
   audio:{analyseDuck,addSfx,previewSfx,makeSfxBlob,normalizeTarget,polishTarget,fx:audioFx},
-  colour:{render:renderColourPanel,bakedFor:bakedFor,
+  speed:{panel:speedPanelHtml,bind:bindSpeedPanel,buildMix:buildAudioMix,setBlob:blobSet},
+ colour:{render:renderColourPanel,bakedFor:bakedFor,
    luts:()=>lutLib,importLutText:importLutText,
    autoEnhance:autoEnhanceClip,match:matchClipColour,
    state:()=>colourUI,glOk:()=>!!initGl(),gradeOf:gradeOf},

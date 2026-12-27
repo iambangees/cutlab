@@ -2,16 +2,228 @@
 'use strict';
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function fmtTime(s){s=Math.max(0,s||0);var m=Math.floor(s/60),sec=Math.floor(s%60),cs=Math.floor((s%1)*10);return m+':'+String(sec).padStart(2,'0')+'.'+cs;}
-function clipDur(c){return Math.max(0.1,((c.trimEnd-c.trimStart)/(c.speed||1)));}
+/* ================= TIME MAP (Day 13: speed ramp + reverse +
+   freeze + boomerang) =================
+   One mapping drives preview, cover and both export engines:
+   local timeline seconds -> source seconds.
+   - Constant speed: c.speed (the original model).
+   - Ramp: c.ramp={preset,points:[{p,s}]} — speed s as a function of
+     pass progress p (0..1 across the trimmed range, in playback
+     direction, so a hero slow-mo stays centred even reversed).
+     Piecewise-linear speed; duration is the exact integral of
+     len/s(p), inverted analytically per segment.
+   - Reverse: c.reverse plays the pass backwards.
+   - Boomerang: c.boomerang plays the pass, then retraces it
+     (duration doubles; combines with reverse/ramp).
+   - Freeze: c.freeze holds c.freezeAt for c.freezeDur timeline
+     seconds and overrides the rest.
+   Frame interpolation is explicitly out of scope: slow sections
+   hold source frames longer, they do not invent new ones. */
+var SPEED_MIN=0.1,SPEED_MAX=4;
+var RAMP_PRESETS=[
+ {id:'hero',name:'Hero slow-mo',icon:'curve',
+  note:'Normal speed, slow right down on the moment, back to normal',
+  points:[{p:0,s:1},{p:.35,s:1},{p:.5,s:.25},{p:.65,s:1},{p:1,s:1}]},
+ {id:'speedup',name:'Speed up',icon:'gauge',
+  note:'Starts dreamy, ends fast — good for builds and journeys',
+  points:[{p:0,s:.4},{p:1,s:2.5}]},
+ {id:'easeout',name:'Ease out',icon:'gauge',
+  note:'Fast start settling into slow-mo at the end',
+  points:[{p:0,s:2.5},{p:1,s:.4}]},
+ {id:'fastin',name:'Fast in',icon:'zap',
+  note:'Whip in fast, then play normal',
+  points:[{p:0,s:3},{p:.25,s:1},{p:1,s:1}]},
+ {id:'fastout',name:'Fast out',icon:'zap',
+  note:'Normal, then whip away at the end',
+  points:[{p:0,s:1},{p:.75,s:1},{p:1,s:3}]},
+ {id:'slowintro',name:'Slow-mo intro',icon:'timer',
+  note:'Slow opening that rises to normal speed',
+  points:[{p:0,s:.3},{p:.4,s:1},{p:1,s:1}]},
+ {id:'pulse',name:'Beat pulse',icon:'metronome',
+  note:'Fast-slow-fast-slow, for cutting on a beat',
+  points:[{p:0,s:1},{p:.25,s:2},{p:.5,s:.5},{p:.75,s:2},{p:1,s:1}]},
+ {id:'montage',name:'Montage dip',icon:'film',
+  note:'Fast montage with one slow dip in the middle',
+  points:[{p:0,s:2},{p:.42,s:2},{p:.58,s:.5},{p:.72,s:2},{p:1,s:2}]}
+];
+function rampPreset(id){for(var i=0;i<RAMP_PRESETS.length;i++)
+ if(RAMP_PRESETS[i].id===id)return RAMP_PRESETS[i];return null;}
+/* Sanitise ramp points from storage/UI: sorted, endpoints pinned to
+   0/1, speeds clamped, near-duplicate positions dropped. Returns
+   null when there is no usable ramp. */
+function normalizeRamp(ramp){
+ if(!ramp||!Array.isArray(ramp.points))return null;
+ var pts=ramp.points.filter(function(q){return q&&isFinite(q.p)&&isFinite(q.s);})
+  .map(function(q){return{p:clamp(q.p,0,1),s:clamp(q.s,SPEED_MIN,SPEED_MAX)};})
+  .sort(function(a,b){return a.p-b.p;});
+ if(pts.length<2)return null;
+ var out=[pts[0]];
+ for(var i=1;i<pts.length;i++)
+  if(pts[i].p-out[out.length-1].p>=0.02)out.push(pts[i]);
+ if(out.length<2)return null;
+ out[0].p=0;out[out.length-1].p=1;
+ return{preset:ramp.preset||'custom',points:out};}
+function rampPoints(c){var r=c&&normalizeRamp(c.ramp);return r?r.points:null;}
+function speedAtP(points,p){p=clamp(p,0,1);
+ for(var i=0;i<points.length-1;i++){var a=points[i],b=points[i+1];
+  if(p<=b.p||i===points.length-2){
+   var f=b.p>a.p?clamp((p-a.p)/(b.p-a.p),0,1):0;
+   return a.s+(b.s-a.s)*f;}}
+ return points[points.length-1].s;}
+function clipLen(c){return Math.max(0.01,(c.trimEnd||0)-(c.trimStart||0));}
+/* Timeline seconds for one pass through the trimmed range. */
+function passDur(c){var len=clipLen(c),pts=rampPoints(c);
+ if(!pts)return len/(c.speed||1);
+ var total=0;
+ for(var i=0;i<pts.length-1;i++){var a=pts[i],b=pts[i+1],dp=b.p-a.p;
+  if(dp<=0)continue;
+  total+=Math.abs(b.s-a.s)<1e-9?len*dp/a.s
+   :len*dp*Math.log(b.s/a.s)/(b.s-a.s);}
+ return Math.max(0.01,total);}
+function clipDur(c){
+ if(c.freeze)return clamp(c.freezeDur||2,0.2,30);
+ return Math.max(0.1,passDur(c)*(c.boomerang?2:1));}
 function totalDur(clips){return clips.reduce(function(a,c){return a+clipDur(c);},0);}
 function clipAt(clips,t){var acc=0;for(var i=0;i<clips.length;i++){var d=clipDur(clips[i]);if(t<acc+d||i===clips.length-1)return{clip:clips[i],index:i,start:acc,local:clamp(t-acc,0,d),dur:d};acc+=d;}return null;}
-function sourceTime(c,local){return c.trimStart+local*(c.speed||1);}
-function splitClip(c,local,newId){var st=sourceTime(c,local);if(st<=c.trimStart+0.05||st>=c.trimEnd-0.05)return null;
- var a=Object.assign({},c,{trimEnd:st});var b=Object.assign({},c,{id:newId,trimStart:st});return[a,b];}
-function trimClip(c,edge,deltaSec){var n=Object.assign({},c);var d=deltaSec*(c.speed||1);
- if(edge==='left')n.trimStart=clamp(c.trimStart+d,0,c.trimEnd-0.2);
- else n.trimEnd=clamp(c.trimEnd+d,c.trimStart+0.2,c.duration||c.trimEnd);
+/* Source seconds traversed after `local` seconds of one pass. */
+function passOffsetAt(c,local){var len=clipLen(c),pts=rampPoints(c);
+ var D=passDur(c);local=clamp(local,0,D);
+ if(!pts)return Math.min(len,local*(c.speed||1));
+ var acc=0;
+ for(var i=0;i<pts.length-1;i++){var a=pts[i],b=pts[i+1],dp=b.p-a.p;
+  if(dp<=0)continue;
+  var seg=Math.abs(b.s-a.s)<1e-9?len*dp/a.s
+   :len*dp*Math.log(b.s/a.s)/(b.s-a.s);
+  if(local<=acc+seg||i===pts.length-2){
+   var t=clamp(local-acc,0,seg),k=(b.s-a.s)/dp; /* ds/dp */
+   var tau=Math.abs(k)<1e-9?a.s*t/len
+    :a.s*(Math.exp(k*t/len)-1)/k;
+   return clamp((a.p+clamp(tau,0,dp))*len,0,len);}
+  acc+=seg;}
+ return len;}
+/* Inverse: pass seconds needed to traverse `offset` source seconds. */
+function localAtPassOffset(c,offset){var len=clipLen(c),pts=rampPoints(c);
+ offset=clamp(offset,0,len);
+ if(!pts)return offset/(c.speed||1);
+ var p=offset/len,acc=0;
+ for(var i=0;i<pts.length-1;i++){var a=pts[i],b=pts[i+1],dp=b.p-a.p;
+  if(dp<=0)continue;
+  var seg=Math.abs(b.s-a.s)<1e-9?len*dp/a.s
+   :len*dp*Math.log(b.s/a.s)/(b.s-a.s);
+  if(p<=b.p||i===pts.length-2){
+   var tau=clamp(p-a.p,0,dp),k=(b.s-a.s)/dp;
+   var t=Math.abs(k)<1e-9?len*tau/a.s
+    :len/k*Math.log((a.s+k*tau)/a.s);
+   return acc+clamp(t,0,seg);}
+  acc+=seg;}
+ return acc;}
+function sourceTime(c,local){
+ if(c.freeze)return clamp(c.freezeAt==null?c.trimStart:c.freezeAt,
+  c.trimStart,c.trimEnd);
+ var D=passDur(c),passLocal=clamp(local,0,clipDur(c));
+ if(c.boomerang&&passLocal>D)passLocal=2*D-passLocal;
+ var d=passOffsetAt(c,passLocal);
+ return c.reverse?c.trimEnd-d:c.trimStart+d;}
+/* Signed instantaneous speed (source sec per timeline sec):
+   negative while playing backwards, 0 on a freeze. */
+function instantSpeed(c,local){
+ if(c.freeze)return 0;
+ var D=passDur(c),passLocal=clamp(local,0,clipDur(c)),dir=c.reverse?-1:1;
+ if(c.boomerang&&passLocal>D){passLocal=2*D-passLocal;dir=-dir;}
+ var pts=rampPoints(c);
+ var mag=pts?speedAtP(pts,passOffsetAt(c,passLocal)/clipLen(c))
+  :(c.speed||1);
+ return dir*mag;}
+/* First-pass timeline local time where a source time appears
+   (silence/duck/caption mapping). Freeze: only its held frame. */
+function localForSource(c,src){
+ if(c.freeze)return Math.abs(src-sourceTime(c,0))<0.001?0:null;
+ var d=c.reverse?c.trimEnd-src:src-c.trimStart;
+ return localAtPassOffset(c,clamp(d,0,clipLen(c)));}
+function timeFxActive(c){
+ return !!(c&&(c.freeze||c.reverse||c.boomerang||rampPoints(c)));}
+/* Short timeline badge for a clip's time setup, or null. */
+function clipTimeBadge(c){
+ if(c.freeze)return{icon:'snowflake',label:'freeze'};
+ var bits=[];
+ if(c.boomerang)bits.push('boomerang');
+ if(c.reverse)bits.push('reverse');
+ if(rampPoints(c))bits.push('ramp');
+ else if((c.speed||1)!==1)bits.push((c.speed)+'×');
+ if(!bits.length)return null;
+ return{icon:c.boomerang?'boomerang':c.reverse?'rewind'
+  :rampPoints(c)?'curve':'gauge',label:bits.join(' · ')};}
+/* Ramp curve restricted to pass range [p0,p1] (p may sit outside
+   0..1 when trimming extends the clip: edge speed holds flat).
+   Returns null when the slice is a constant speed. */
+function sliceRamp(points,p0,p1){
+ if(!points||p1-p0<0.005)return null;
+ var raw=[{p:p0,s:speedAtP(points,p0)}];
+ points.forEach(function(q){if(q.p>p0+0.005&&q.p<p1-0.005)raw.push(q);});
+ raw.push({p:p1,s:speedAtP(points,p1)});
+ var out=raw.map(function(q){
+  return{p:clamp((q.p-p0)/(p1-p0),0,1),s:q.s};});
+ out[0].p=0;out[out.length-1].p=1;
+ var flat=out.every(function(q){return Math.abs(q.s-out[0].s)<0.001;});
+ return flat?null:{preset:'custom',points:out};}
+/* Sub-clip covering pass range [p0,p1] of c, preserving direction
+   and the exact slice of the ramp curve. */
+function subClipPass(c,p0,p1){
+ var len=clipLen(c),n=Object.assign({},c),pts=rampPoints(c);
+ if(c.reverse){n.trimEnd=c.trimEnd-p0*len;n.trimStart=c.trimEnd-p1*len;}
+ else{n.trimStart=c.trimStart+p0*len;n.trimEnd=c.trimStart+p1*len;}
+ if(pts){var sliced=sliceRamp(pts,p0,p1);
+  if(sliced)n.ramp=sliced;
+  else{n.ramp=null;n.speed=speedAtP(pts,(p0+p1)/2);}}
  return n;}
+function splitClip(c,local,newId){
+ if(c.boomerang)return null; /* return pass has no sub-clip form */
+ if(c.freeze){var fd=clipDur(c);
+  if(local<0.15||local>fd-0.15)return null;
+  var fa=Object.assign({},c,{freezeDur:local});
+  var fb=Object.assign({},c,{id:newId,freezeDur:fd-local});
+  return[fa,fb];}
+ var D=passDur(c);
+ if(local<0.05||local>D-0.05)return null;
+ var p=passOffsetAt(c,local)/clipLen(c);
+ if(p<0.01||p>0.99)return null;
+ var a=subClipPass(c,0,p),b=subClipPass(c,p,1);b.id=newId;
+ return[a,b];}
+/* Edge trim in timeline seconds, direction- and ramp-aware.
+   Left delta >0 cuts the head; right delta >0 extends the tail.
+   Extending stops at the source bounds; a freeze just holds
+   longer/shorter. Boomerang trims move both passes, so its
+   timeline width changes at twice the drag. */
+function trimClip(c,edge,deltaSec){
+ var n=Object.assign({},c);
+ if(c.freeze){
+  n.freezeDur=clamp(clipDur(c)+(edge==='left'?-deltaSec:deltaSec),0.2,30);
+  return n;}
+ var len=clipLen(c),D=passDur(c),pts=rampPoints(c);
+ var edgeSpeed=function(p){return pts?speedAtP(pts,p):(c.speed||1);};
+ var p0=0,p1=1;
+ if(edge==='left'){
+  if(deltaSec>0)p0=passOffsetAt(c,Math.min(deltaSec,D-0.1))/len;
+  else{var availL=c.reverse
+    ?Math.max(0,(c.duration||c.trimEnd)-c.trimEnd)
+    :Math.max(0,c.trimStart);
+   p0=-Math.min(availL,-deltaSec*edgeSpeed(0))/len;}
+ }else{
+  if(deltaSec<0)p1=passOffsetAt(c,Math.max(0.1,D+deltaSec))/len;
+  else{var availR=c.reverse?Math.max(0,c.trimStart)
+    :Math.max(0,(c.duration||c.trimEnd)-c.trimEnd);
+   p1=1+Math.min(availR,deltaSec*edgeSpeed(1))/len;}
+ }
+ if((p1-p0)*len<0.2){ /* keep a usable sliver, anchored at the fixed edge */
+  if(edge==='left')p0=p1-0.2/len;else p1=p0+0.2/len;}
+ n=subClipPass(c,p0,p1);
+ return n;}
+/* Source seconds needed for this clip's time setup to occupy
+   `dur` timeline seconds (template slot fitting). */
+function sourceLenForDur(c,dur){
+ if(c.freeze)return clipLen(c);
+ var target=c.boomerang?dur/2:dur;
+ return target*clipLen(c)/passDur(c);}
 var PRESETS={none:{b:1,c:1,s:1},vivid:{b:1.05,c:1.15,s:1.5},mono:{b:1,c:1.1,s:0},warm:{b:1.05,c:1.05,s:1.2,sepia:.35},cool:{b:1,c:1.05,s:1.1,hue:15},vintage:{b:1.02,c:.9,s:.75,sepia:.55},
  noir:{b:.96,c:1.45,s:0},pastel:{b:1.12,c:.85,s:.8},sunset:{b:1.06,c:1.08,s:1.35,sepia:.28,hue:-12},ocean:{b:1.02,c:1.12,s:1.25,hue:28}};
 function filterString(c){var p=PRESETS[c.preset]||PRESETS.none;var adj=c.adj||{};
@@ -155,7 +367,10 @@ var ICONS={
  thermometer:'<path d="M10 4.5a2 2 0 0 1 4 0v8.6a4.5 4.5 0 1 1-4 0Z"/><circle cx="12" cy="17.5" r="2" fill="currentColor" stroke="none"/><path d="M12 15.5V8"/>',
  cube:'<path d="m12 3 8.5 4.7v9.6L12 22l-8.5-4.7V7.7Z"/><path d="m3.5 7.7 8.5 4.6 8.5-4.6M12 12.3V22"/>',
  match:'<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5" opacity=".55"/>',
- aperture:'<circle cx="12" cy="12" r="9"/><path d="m14.5 8 3.2-1.8M9 9.5 6.8 6.3M8 14.5 4.8 16.3M15 14.5l2.2 3.2M9.5 16h5M14.5 8h-5" opacity=".8"/>'
+ aperture:'<circle cx="12" cy="12" r="9"/><path d="m14.5 8 3.2-1.8M9 9.5 6.8 6.3M8 14.5 4.8 16.3M15 14.5l2.2 3.2M9.5 16h5M14.5 8h-5" opacity=".8"/>',
+ rewind:'<path d="M11.5 5.6v12.8c0 .8-.9 1.3-1.6.9L3.2 13a1.15 1.15 0 0 1 0-2l6.7-6.3c.7-.4 1.6.1 1.6.9Z" fill="currentColor" stroke="none"/><path d="M20.5 5.6v12.8c0 .8-.9 1.3-1.6.9L12.2 13a1.15 1.15 0 0 1 0-2l6.7-6.3c.7-.4 1.6.1 1.6.9Z" fill="currentColor" stroke="none"/>',
+ boomerang:'<path d="M4.2 9.2A8 8 0 0 1 18.4 5.6"/><path d="M18.9 2.6v3.9h-3.9"/><path d="M19.8 14.8A8 8 0 0 1 5.6 18.4"/><path d="M5.1 21.4v-3.9h3.9"/>',
+ snowflake:'<path d="M12 2.8v18.4M4 7.4l16 9.2M20 7.4 4 16.6"/><path d="m8.8 5 3.2 2.6L15.2 5M8.8 19l3.2-2.6 3.2 2.6"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -277,16 +492,24 @@ function applySilenceToClips(clips,keepsById,uidFn){
  var out=[],segments=[],pieces=[],oldT=0,newT=0,removed=0;
  clips.forEach(function(c){
   var dur=clipDur(c),keeps=keepsById[c.id];
-  if(!keeps){out.push(c);segments.push({oldStart:oldT,oldEnd:oldT+dur,newStart:newT});oldT+=dur;newT+=dur;return;}
-  var keptTimeline=0;
-  keeps.forEach(function(k,ki){
-   var piece=Object.assign({},c,{trimStart:k.start,trimEnd:k.end});
+  /* Freeze/boomerang have no source-range sub-clip form; callers
+     exclude them and this guard keeps them whole regardless. */
+  if(!keeps||c.freeze||c.boomerang){out.push(c);segments.push({oldStart:oldT,oldEnd:oldT+dur,newStart:newT});oldT+=dur;newT+=dur;return;}
+  var keptTimeline=0,len=clipLen(c);
+  /* Keeps are source ranges. A reversed clip plays them in
+     descending source order; ramp slices keep the exact curve. */
+  var ordered=c.reverse?keeps.slice().reverse():keeps;
+  ordered.forEach(function(k,ki){
+   var p0=c.reverse?(c.trimEnd-k.end)/len:(k.start-c.trimStart)/len;
+   var p1=c.reverse?(c.trimEnd-k.start)/len:(k.end-c.trimStart)/len;
+   var piece=subClipPass(c,clamp(p0,0,1),clamp(p1,0,1));
    if(ki>0)piece.id=uidFn();
-   if(ki<keeps.length-1)piece.transition='none';
+   if(ki<ordered.length-1)piece.transition='none';
    out.push(piece);pieces.push({id:piece.id,fromId:c.id});
-   var pd=(k.end-k.start)/(c.speed||1);keptTimeline+=pd;
-   segments.push({oldStart:oldT+(k.start-c.trimStart)/(c.speed||1),
-    oldEnd:oldT+(k.end-c.trimStart)/(c.speed||1),newStart:newT});
+   var pd=clipDur(piece);keptTimeline+=pd;
+   var l0=localForSource(c,k.start),l1=localForSource(c,k.end);
+   segments.push({oldStart:oldT+Math.min(l0,l1),
+    oldEnd:oldT+Math.max(l0,l1),newStart:newT});
    newT+=pd;
   });
   removed+=dur-keptTimeline;oldT+=dur;
@@ -429,7 +652,7 @@ function splitClipsAtTimes(clips,times,uidFn,opts){
  opts=opts||{};
  var minPiece=opts.minPiece==null?0.4:opts.minPiece;
  var sorted=(times||[]).slice().sort(function(a,b){return a-b;});
- var out=[],pieces=[],cuts=0,acc=0;
+ var out=[],pieces=[],cuts=0,acc=0,skipped=0;
  clips.forEach(function(c){
   var dur=clipDur(c),cStart=acc,cEnd=acc+dur;acc=cEnd;
   if(opts.onlyId&&c.id!==opts.onlyId){out.push(c);return;}
@@ -438,19 +661,23 @@ function splitClipsAtTimes(clips,times,uidFn,opts){
    var local=t-cStart;
    if(local>=minPiece&&local<=dur-minPiece&&local-last>=minPiece){localCuts.push(local);last=local;}
   });
-  if(!localCuts.length){out.push(c);return;}
+  if(c.boomerang&&localCuts.length)skipped++;
+  if(!localCuts.length||c.boomerang){out.push(c);return;}
   var bounds=[0].concat(localCuts,[dur]);
   for(var i=0;i<bounds.length-1;i++){
-   var piece=Object.assign({},c,{
-    trimStart:c.trimStart+bounds[i]*(c.speed||1),
-    trimEnd:c.trimStart+bounds[i+1]*(c.speed||1)});
+   var piece;
+   if(c.freeze)piece=Object.assign({},c,
+    {freezeDur:bounds[i+1]-bounds[i]});
+   else piece=subClipPass(c,
+    passOffsetAt(c,bounds[i])/clipLen(c),
+    passOffsetAt(c,bounds[i+1])/clipLen(c));
    if(i>0)piece.id=uidFn();
    if(i<bounds.length-2&&!opts.keepTransition)piece.transition='none';
    out.push(piece);pieces.push({id:piece.id,fromId:c.id});
   }
   cuts+=localCuts.length;
  });
- return{clips:out,pieces:pieces,cuts:cuts};
+ return{clips:out,pieces:pieces,cuts:cuts,skipped:skipped};
 }
 
 /* ================= EXPORT PRESETS + COVER (Day 3) =================
@@ -907,13 +1134,18 @@ function planTranscriptCuts(clips,cutRanges,opts){
  var requested=(cutRanges||[]).reduce(function(a,r){
   return a+Math.max(0,r.end-r.start);},0);
  var inRange=cuts.reduce(function(a,r){return a+(r.end-r.start);},0);
- var keepsById={},keptTimeline=[],acc=0;
+ var keepsById={},keptTimeline=[],acc=0,blocked=0;
  (clips||[]).forEach(function(c){
   var dur=clipDur(c),cStart=acc,cEnd=acc+dur;acc=cEnd;
   var local=cuts.map(function(r){
    return{start:Math.max(r.start,cStart)-cStart,end:Math.min(r.end,cEnd)-cStart};
   }).filter(function(r){return r.end>r.start;});
   if(!local.length){keptTimeline.push({start:cStart,end:cEnd});return;}
+  /* Freeze/boomerang clips stay whole: their timeline does not
+     map to one source range. Counted so the UI can say why. */
+  if(c.freeze||c.boomerang){
+   blocked+=local.reduce(function(a,r){return a+(r.end-r.start);},0);
+   keptTimeline.push({start:cStart,end:cEnd});return;}
   var keeps=[],cur=0;
   local.forEach(function(r){
    if(r.start>cur)keeps.push({start:cur,end:r.start});
@@ -921,8 +1153,8 @@ function planTranscriptCuts(clips,cutRanges,opts){
   if(cur<dur)keeps.push({start:cur,end:dur});
   keeps=keeps.filter(function(k){return k.end-k.start>=minKeep;});
   keepsById[c.id]=keeps.map(function(k){
-   return{start:c.trimStart+k.start*(c.speed||1),
-          end:c.trimStart+k.end*(c.speed||1)};});
+   var s0=sourceTime(c,k.start),s1=sourceTime(c,k.end);
+   return{start:Math.min(s0,s1),end:Math.max(s0,s1)};});
   keeps.forEach(function(k){
    keptTimeline.push({start:cStart+k.start,end:cStart+k.end});});
  });
@@ -934,7 +1166,7 @@ function planTranscriptCuts(clips,cutRanges,opts){
  var removed=removedIntervals.reduce(function(a,r){return a+(r.end-r.start);},0);
  return{keepsById:keepsById,removed:removed,removedIntervals:removedIntervals,
   cutCount:removedIntervals.length,newDuration:Math.max(0,total-removed),
-  skipped:Math.max(0,requested-inRange),total:total};
+  skipped:Math.max(0,requested-inRange),blocked:blocked,total:total};
 }
 /* Ripple cues through kept segments after a transcript cut.
    deletedIdx = global flattened indices the user cut: those words
@@ -1527,9 +1759,15 @@ function replaceSlotClip(clip,media){
   name:media.name||clip.name,
   slot:Object.assign({},clip.slot||{label:clip.name,hint:''},{filled:true})});
  delete n.hue;
- if(media.type==='image'){n.duration=slotDur;n.trimStart=0;n.trimEnd=slotDur;}
+ if(media.type==='image'){n.duration=slotDur;n.trimStart=0;n.trimEnd=slotDur;
+  if(n.freeze){n.freezeDur=slotDur;n.freezeAt=0;}}
  else{var d=media.duration>0?media.duration:slotDur;
-  n.duration=d;n.trimStart=0;n.trimEnd=Math.min(d,slotDur*(clip.speed||1));}
+  /* Source length that keeps the slot pacing under the clip's
+     speed/ramp/reverse/boomerang setup; shorter media shortens. */
+  n.duration=d;n.trimStart=0;
+  n.trimEnd=Math.min(d,Math.max(0.2,sourceLenForDur(clip,slotDur)));
+  if(n.freeze){n.freezeDur=slotDur;
+   n.freezeAt=clamp(clip.freezeAt||0,0,Math.max(0,d-0.05));}}
  return n;}
 /* Turn the current project into a reusable template: media becomes
    labelled placeholders (pacing/text/captions kept), audio is dropped
@@ -2081,6 +2319,14 @@ function matchColour(src,ref){
 
 
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
+ SPEED_MIN:SPEED_MIN,SPEED_MAX:SPEED_MAX,RAMP_PRESETS:RAMP_PRESETS,
+ rampPreset:rampPreset,normalizeRamp:normalizeRamp,rampPoints:rampPoints,
+ speedAtP:speedAtP,clipLen:clipLen,passDur:passDur,
+ passOffsetAt:passOffsetAt,localAtPassOffset:localAtPassOffset,
+ instantSpeed:instantSpeed,localForSource:localForSource,
+ timeFxActive:timeFxActive,clipTimeBadge:clipTimeBadge,
+ sliceRamp:sliceRamp,subClipPass:subClipPass,
+ sourceLenForDur:sourceLenForDur,
  ICONS:ICONS,icon:icon,FONTS:FONTS,fontStack:fontStack,TEXT_STYLES:TEXT_STYLES,textStyle:textStyle,applyTextStyle:applyTextStyle,
  STICKER_SHAPES:STICKER_SHAPES,STICKER_COLORS:STICKER_COLORS,stickerShape:stickerShape,burstPath:burstPath,
  rmsDb:rmsDb,detectSilences:detectSilences,applySilenceToClips:applySilenceToClips,
