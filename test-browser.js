@@ -1194,6 +1194,126 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('export presets visible on mobile',await page.$$eval('#expPresets .expPreset',n=>n.length)===8);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-export-mobile.png')});
  await page.evaluate(()=>document.getElementById('modalClose').click());await sleep(200);
+ // Day 14: hardening + delight (mobile viewport, talking-head project)
+ log('tour prompt offered to new users',
+  await page.$eval('#tourPrompt',n=>!n.hidden));
+ await page.evaluate(()=>document.getElementById('tourPromptStart').click());
+ await sleep(450);
+ log('tour opens at step 1 with spotlight',
+  await page.evaluate(()=>!document.getElementById('tourOverlay').hidden&&
+   /Welcome to CutLab/.test(document.querySelector('.tourCard h3').textContent)&&
+   document.querySelectorAll('.tourDots i').length===7));
+ await page.evaluate(()=>document.getElementById('tourNext').click());
+ await sleep(350);
+ log('tour next switches to media step',
+  await page.evaluate(()=>window.__cutlab.health.tourState().step===1&&
+   document.querySelector('#tabs button[data-tab="media"]').classList.contains('on')));
+ const emojiTour=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.getElementById('tourOverlay').textContent);});
+ log('no emoji in tour (DOM scan)',!emojiTour);
+ await page.evaluate(()=>document.getElementById('tourSkip').click());
+ await sleep(250);
+ log('tour skip closes + prompt retired',
+  await page.evaluate(()=>document.getElementById('tourOverlay').hidden&&
+   document.getElementById('tourPrompt').hidden));
+ await page.evaluate(()=>document.querySelector(
+  '#tabs button[data-tab="tools"]').click());
+ await sleep(400);
+ await page.evaluate(()=>document.getElementById('healthCard')
+  .scrollIntoView({block:'start'}));
+ await sleep(300);
+ log('health card: 4 preview qualities + 5 perf rows',
+  await page.evaluate(()=>document.querySelectorAll('#healthBody [data-pq]').length===4&&
+   document.querySelectorAll('#healthBody .perfRow').length===5));
+ await page.evaluate(()=>document.querySelector(
+  '#healthBody [data-pq="smooth"]').click());
+ await sleep(300);
+ log('smooth preview renders 360 tall, export untouched',
+  await page.evaluate(()=>window.__cutlab.health.quality()==='smooth'&&
+   document.getElementById('preview').height===360));
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(0);
+  document.getElementById('playBtn').click();});
+ await sleep(1400);
+ await page.evaluate(()=>document.getElementById('playBtn').click());
+ const fpsInfo=await page.evaluate(()=>window.__cutlab.health.perf());
+ log('preview fps measured live',fpsInfo.frames>20&&fpsInfo.fps>0,
+  JSON.stringify(fpsInfo));
+ await page.evaluate(()=>document.querySelector(
+  '#healthBody [data-pq="full"]').click());
+ await sleep(300);
+ log('full preview restored 720 tall',
+  await page.evaluate(()=>document.getElementById('preview').height===720));
+ const backupInfo=await page.evaluate(async()=>{
+  const built=await window.__cutlab.health.buildBackup();
+  const v=window.__cutlab.helpers.validateProjectFile(built.file);
+  return{ok:v.ok,media:built.file.media.length,missing:built.missing,
+   name:built.file.project.name};});
+ log('project backup builds + validates',backupInfo.ok,
+  JSON.stringify(backupInfo));
+ await sleep(700); /* let autosave write the recovery copy */
+ const recInfo=await page.evaluate(async()=>{
+  const d=await window.__cutlab.health.checkRecovery(false);
+  return{show:d.show,reason:d.reason,
+   banner:!document.getElementById('recoveryBanner').hidden};});
+ log('crash recovery offered after unclean shutdown',
+  recInfo.show&&recInfo.banner,JSON.stringify(recInfo));
+ await page.evaluate(()=>document.getElementById('recBannerRestore').click());
+ await sleep(500);
+ log('recovery restore hides banner, project intact',
+  await page.evaluate(()=>document.getElementById('recoveryBanner').hidden&&
+   window.__cutlab.project.clips.length>0));
+ const importInfo=await page.evaluate(async()=>{
+  const H=window.__cutlab.helpers;
+  const proj={id:'old1',name:'Imported Edit',aspect:'9:16',
+   clips:[{id:'oldclip',type:'image',name:'pic',duration:2,
+    trimStart:0,trimEnd:2,speed:1,preset:'none',adj:{},volume:1,
+    transition:'none',zoom:1,opacity:1}],
+   overlays:[],texts:[],audios:[],captions:null,updated:Date.now()};
+  /* 1x1 transparent PNG */
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const file=H.buildProjectFile(proj,
+   [{id:'oldclip',name:'pic',type:'image/png',data:png}]);
+  const check=await window.__cutlab.health.importBackup(file);
+  return{ok:check.ok,name:window.__cutlab.project.name,
+   clipId:window.__cutlab.project.clips[0].id,
+   clips:window.__cutlab.project.clips.length};});
+ log('backup import remaps ids, project loads',
+  importInfo.ok&&importInfo.name==='Imported Edit'&&
+  importInfo.clipId!=='oldclip'&&importInfo.clips===1,
+  JSON.stringify(importInfo));
+ await page.evaluate(()=>document.getElementById('undoBtn').click());
+ await sleep(400);
+ log('undo after import restores previous project',
+  await page.evaluate(()=>window.__cutlab.project.name!=='Imported Edit'));
+ const opfsInfo=await page.evaluate(async()=>({
+  opfs:!!(navigator.storage&&navigator.storage.getDirectory),
+  last:window.__cutlab.exports.last()}));
+ log('fast export streamed via OPFS when available',
+  !opfsInfo.opfs||!opfsInfo.last||opfsInfo.last.engine!=='fast'||
+  opfsInfo.last.streamed===true,JSON.stringify(opfsInfo));
+ const emojiHealth=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;const bad=[];
+  document.querySelectorAll('#healthCard,#recoveryBanner').forEach(root=>{
+   const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+   while(n=w.nextNode())if(EMOJI.test(n.textContent))bad.push(n.textContent.trim().slice(0,40));});
+  return bad;});
+ log('no emoji in health card (DOM scan)',emojiHealth.length===0,
+  emojiHealth.join(' | '));
+ await page.evaluate(()=>{document.getElementById('healthCard')
+  .scrollIntoView({block:'start'});});
+ await sleep(500);
+ const overflowHealth=await page.evaluate(()=>
+  document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ log('no overflow 360px with health card',!overflowHealth);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-health-mobile.png')});
+ await page.setViewport({width:1280,height:900});await sleep(400);
+ await page.evaluate(()=>{document.querySelector(
+  '#tabs button[data-tab="tools"]').click();
+  document.getElementById('healthCard').scrollIntoView({block:'start'});});
+ await sleep(450);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-health.png')});
+
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

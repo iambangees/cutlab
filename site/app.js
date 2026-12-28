@@ -30,7 +30,10 @@ function save(){project.updated=Date.now();clearTimeout(saveTimer);saveTimer=set
  await kvSet('project:'+project.id,JSON.parse(JSON.stringify(project)));
  let list=(await kvGet('projects'))||[];list=list.filter(p=>p.id!==project.id);
  list.unshift({id:project.id,name:project.name,updated:project.updated});await kvSet('projects',list);
- await kvSet('lastProject',project.id);},350);}
+ await kvSet('lastProject',project.id);
+ /* Day 14: second autosave copy for crash recovery */
+ await kvSet('recovery',{project:JSON.parse(JSON.stringify(project)),
+  savedAt:Date.now()});},350);}
 function toast(msg,iconName){const t=$('#toast');t.innerHTML=I(iconName||'checkCircle',19)+'<span></span>';
  t.querySelector('span').textContent=msg;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3400);}
 
@@ -1109,7 +1112,9 @@ function syncMedia(t,play){
     afx.normGain*duck*(afx.gateOn?H.gateGainAt(afx.gateEnv,src,afx.gateDb):1),0,1);
    if(play&&m.el.paused)m.el.play().catch(()=>{});if(!play)m.el.pause();}
   else if(!m.el.paused)m.el.pause();});}
+const perfState={fps:0,frames:0};
 function loop(ts){if(!playing)return;const dt=(ts-lastTs)/1000;lastTs=ts;
+ if(dt>0&&dt<.5){const inst=1/dt;perfState.fps=perfState.fps?perfState.fps*.92+inst*.08:inst;perfState.frames++;}
  playhead+=dt;if(playhead>=total()){playhead=total();pause();render(playhead);return;}
  render(playhead);syncMedia(playhead,true);rafId=requestAnimationFrame(loop);}
 function setPlayIcon(){$('#playBtn').innerHTML=I(playing?'pause':'play',24);$('#playBtn').setAttribute('aria-label',playing?'Pause':'Play');}
@@ -2450,9 +2455,15 @@ function renderProps(){
  renderTranscriptPanel();
  renderSilencePanel();
  renderBeatPanel();
+ renderHealth();
 }
 $('#aspectSel').onchange=e=>{snapshot();project.aspect=e.target.value;applyAspect();refresh();save();};
-function applyAspect(){const s=H.aspectSize(project.aspect,720);canvas.width=s.w;canvas.height=s.h;$('#aspectSel').value=project.aspect;}
+let previewQualityId='full';
+try{previewQualityId=H.previewQuality(localStorage.getItem('cutlab-preview-quality')).id;}catch(e){}
+function applyAspect(){const s=H.previewSize(project.aspect,previewQualityId);canvas.width=s.w;canvas.height=s.h;$('#aspectSel').value=project.aspect;}
+function setPreviewQuality(id){previewQualityId=H.previewQuality(id).id;
+ try{localStorage.setItem('cutlab-preview-quality',previewQualityId);}catch(e){}
+ applyAspect();render(playhead);renderHealth(true);}
 function refresh(){applyAspect();renderTimeline();renderProps();}
 
 /* ---------- Day 1: silence remover ---------- */
@@ -3790,9 +3801,23 @@ async function runExportFast(p,bits,prog,progLabel){
  const pick=H.pickFastCodec(probe,hasAudio);timings.probe=(performance.now()-mark)/1000;mark=performance.now();
  if(!pick)throw new Error('No WebCodecs encoder for '+(hasAudio?'video+sound':'video')+' at '+p.w+'×'+p.h+' on this device');
  canvas.width=p.w;canvas.height=p.h;
+ /* Day 14: stream fast export to OPFS device storage when available
+    so long exports never hold the whole file in RAM. Any failure
+    opening it falls back to the in-memory target, plainly labelled. */
+ let opfsFile=null,target=null;
+ try{
+  if(navigator.storage&&navigator.storage.getDirectory){
+   const root=await navigator.storage.getDirectory();
+   opfsFile=await root.getFileHandle(
+    'cutlab-export-tmp.'+pick.ext,{create:true});
+   const writable=await opfsFile.createWritable();
+   target=new MB.StreamTarget(writable,{chunked:true});}
+ }catch(e){opfsFile=null;target=null;}
+ if(!target)target=new MB.BufferTarget();
  const output=new MB.Output({
-  format:pick.container==='mp4'?new MB.Mp4OutputFormat({fastStart:'in-memory'}):new MB.WebMOutputFormat(),
-  target:new MB.BufferTarget()});
+  format:pick.container==='mp4'?new MB.Mp4OutputFormat(
+   {fastStart:opfsFile?false:'in-memory'}):new MB.WebMOutputFormat(),
+  target:target});
  const videoSource=new MB.CanvasSource(canvas,{
   codec:pick.video,quality:new MB.Quality({bitrate:bits.videoBps}),keyFrameInterval:2});
  output.addVideoTrack(videoSource,{frameRate:fps});
@@ -3830,11 +3855,18 @@ async function runExportFast(p,bits,prog,progLabel){
  }catch(e){
   if(!e.cancelled)await output.cancel().catch(()=>{});
   throw e;}
- const buffer=output.target.buffer;
- if(!buffer||!buffer.byteLength)throw new Error('Encoder produced an empty file');
+ let blob=null;
+ if(opfsFile){blob=await opfsFile.getFile();
+  if(!blob||!blob.size)throw new Error('Encoder produced an empty file');
+  blob=new Blob([blob],{type:pick.mime});}
+ else{const buffer=output.target.buffer;
+  if(!buffer||!buffer.byteLength)throw new Error('Encoder produced an empty file');
+  blob=new Blob([buffer],{type:pick.mime});}
  timings.encode=(performance.now()-mark)/1000;
- return{blob:new Blob([buffer],{type:pick.mime}),ext:pick.ext,timings:timings,
-  engine:'fast',label:'Fast · '+pick.label,skippedAudio:mix.skipped};}
+ return{blob:blob,ext:pick.ext,timings:timings,streamed:!!opfsFile,
+  engine:'fast',label:'Fast · '+pick.label+
+   (opfsFile?' · streamed to device storage (OPFS), low memory':''),
+  skippedAudio:mix.skipped};}
 async function runExportRealtime(mime,p,bits,prog,progLabel){
  canvas.width=p.w;canvas.height=p.h;
  const stream=canvas.captureStream(expUI.fps);
@@ -3891,6 +3923,7 @@ async function runExport(mime){
   if(!result)result=await runExportRealtime(mime,p,bits,prog,progLabel);
   const elapsed=(performance.now()-t0)/1000;
   lastExport={engine:result.engine,ext:result.ext,size:result.blob.size,
+   streamed:!!result.streamed,
    elapsed:elapsed,duration:dur,speed:H.exportSpeed(dur,elapsed),
    skippedAudio:result.skippedAudio||0,fallback:!!fallbackNote,timings:result.timings||null};
   const url=URL.createObjectURL(result.blob);
@@ -3918,6 +3951,272 @@ async function runExport(mime){
  progRow.hidden=true;$('#modalClose').disabled=false;
  btn.disabled=false;btn.innerHTML=I('rotate',18)+' Export again';exporting=false;
  applyAspect();playhead=0;render(0);syncMedia(0,false);}
+
+
+/* ---------- Day 14: project safety & performance ---------- */
+const healthState={storage:null,storageAt:0,mediaBytes:null,
+ mediaSig:'',recovery:null,lastSig:'',busy:false};
+async function refreshStorageEstimate(){
+ if(Date.now()-healthState.storageAt<30000)return;
+ healthState.storageAt=Date.now();
+ try{if(navigator.storage&&navigator.storage.estimate){
+  const est=await navigator.storage.estimate();
+  healthState.storage={usage:est.usage||0,quota:est.quota||0};
+  renderHealth(true);}}catch(e){}}
+async function refreshMediaBytes(){
+ if(!project)return;
+ const ids=H.projectMediaIds(project);
+ const sig=ids.join(',');
+ if(sig===healthState.mediaSig)return;
+ healthState.mediaSig=sig;
+ let totalBytes=0;
+ for(const id of ids){const b=await blobGet(id);
+  if(b)totalBytes+=b.size||0;}
+ healthState.mediaBytes=totalBytes;renderHealth(true);}
+function healthSignals(){
+ return{fps:perfState.frames>20?perfState.fps:0,
+  deviceMemory:navigator.deviceMemory||null,
+  cores:navigator.hardwareConcurrency||null,
+  usage:healthState.storage?healthState.storage.usage:0,
+  quota:healthState.storage?healthState.storage.quota:0,
+  clipCount:project?project.clips.length:0,
+  mediaBytes:healthState.mediaBytes||0};}
+function renderHealth(force){
+ const box=$('#healthBody');if(!box||!project)return;
+ const sig=healthSignals();
+ const key=[previewQualityId,project.aspect,sig.clipCount,
+  Math.round((sig.fps||0)/5),sig.usage,sig.quota,
+  sig.mediaBytes,healthState.recovery?'rec':''].join('|');
+ if(!force&&key===healthState.lastSig)return;
+ healthState.lastSig=key;
+ refreshStorageEstimate();refreshMediaBytes();
+ const size=H.previewSize(project.aspect,previewQualityId);
+ const suggestion=H.suggestPreviewQuality(sig);
+ const rows=H.perfBudget(sig);
+ const rec=healthState.recovery;
+ box.innerHTML=
+  '<div class="propHead">'+I('gauge',15)+' Preview quality (proxy)</div>'+
+  '<div class="pqGrid" role="group" aria-label="Preview quality">'+
+  H.PREVIEW_QUALITIES.map(q=>{const s=H.previewSize(project.aspect,q.id);
+   return '<button class="pqCard'+(q.id===previewQualityId?' on':'')+
+    '" data-pq="'+q.id+'" title="'+esc(q.note)+'" aria-pressed="'+
+    (q.id===previewQualityId)+'">'+I(q.icon,20)+'<b>'+q.name+'</b><small>'+
+    s.w+'×'+s.h+'</small></button>';}).join('')+'</div>'+
+  '<p class="note">'+I('info',14)+'<span>Preview is rendering at '+
+   size.w+'×'+size.h+'. Lower quality only makes editing smoother — '+
+   'exports and cover images always render at full preset size.</span></p>'+
+  (suggestion.id!==previewQualityId?
+   '<p class="note">'+I('sparkles',14)+'<span>'+esc(suggestion.reason)+
+   '</span></p><button class="ghost" id="pqSuggest" style="width:100%">'+
+   I('gauge',16)+' Use '+H.previewQuality(suggestion.id).name+
+   ' preview</button>':
+   '<p class="note">'+I('checkCircle',14)+'<span>'+esc(suggestion.reason)+
+   '</span></p>')+
+  '<div class="propHead">'+I('activity',15)+' This device</div>'+
+  '<div class="perfRows">'+rows.map(r=>
+   '<div class="perfRow '+r.level+'"><span class="perfDot"></span><div>'+
+   '<b>'+esc(r.label)+'</b> <span class="perfVal">'+esc(r.value)+
+   '</span><small>'+esc(r.note)+'</small></div></div>').join('')+'</div>'+
+  '<div class="propHead">'+I('archive',15)+' Project backup file</div>'+
+  '<p class="note">'+I('info',14)+'<span>Download this whole edit — '+
+   'timeline plus media — as one backup file. Keep it safe, move it to '+
+   'another device, or import it back later. The file is about a third '+
+   'bigger than your media, so big videos make big backups.</span></p>'+
+  '<div class="row"><button class="ghost" id="projExport" style="flex:1">'+
+   I('download',16)+' Download backup</button>'+
+   '<button class="ghost" id="projImportBtn" style="flex:1">'+
+   I('upload',16)+' Import backup</button></div>'+
+  '<input type="file" id="projImport" accept=".json,.cutlab.json,application/json" hidden>'+
+  '<div class="propHead">'+I('history',15)+' Crash recovery</div>'+
+  '<p class="note">'+I('shield',14)+'<span>'+(rec?
+   'A recovery copy from '+new Date(rec.savedAt).toLocaleString()+
+   ' is kept on this device. If CutLab ever closes unexpectedly, '+
+   'you will be offered it on the next visit.':
+   'A second autosave copy is kept on this device as you edit. '+
+   'If CutLab ever closes unexpectedly, you will be offered it '+
+   'on the next visit.')+'</span></p>'+
+  (rec?'<button class="ghost" id="recRestore" style="width:100%">'+
+   I('history',16)+' Restore recovery copy</button>':'')+
+  '<div class="propHead">'+I('compass',15)+' Guided tour</div>'+
+  '<button class="ghost" id="tourStart" style="width:100%">'+
+   I('compass',16)+' Take the one-minute tour</button>';
+ $$('#healthBody [data-pq]').forEach(b=>b.onclick=()=>{
+  setPreviewQuality(b.dataset.pq);
+  toast(H.previewQuality(b.dataset.pq).name+' preview — exports stay full quality','gauge');});
+ const sug=$('#pqSuggest');
+ if(sug)sug.onclick=()=>{setPreviewQuality(suggestion.id);
+  toast(H.previewQuality(suggestion.id).name+' preview on','gauge');};
+ $('#projExport').onclick=()=>exportProjectFile();
+ const imp=$('#projImport');
+ $('#projImportBtn').onclick=()=>imp.click();
+ imp.onchange=()=>{const f=imp.files[0];imp.value='';
+  if(f)importProjectFile(f);};
+ const rr=$('#recRestore');
+ if(rr)rr.onclick=()=>restoreRecovery();
+ $('#tourStart').onclick=()=>startTour();}
+async function blobToBase64(blob){
+ const buf=new Uint8Array(await blob.arrayBuffer());
+ let bin='';
+ for(let i=0;i<buf.length;i+=32768)
+  bin+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));
+ return btoa(bin);}
+function base64ToBlob(data,type){
+ const bin=atob(data);const buf=new Uint8Array(bin.length);
+ for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+ return new Blob([buf],{type:type||'application/octet-stream'});}
+async function buildProjectBackup(){
+ const byId={};
+ [...project.clips,...overlays(),...project.audios].forEach(it=>{
+  if(it&&it.id&&it.type!=='sample')byId[it.id]=it;});
+ const media=[];let missing=0;
+ for(const id of H.projectMediaIds(project)){
+  const blob=await blobGet(id);
+  if(!blob){missing++;continue;}
+  media.push({id:id,name:byId[id]?byId[id].name:'',
+   type:blob.type||'',data:await blobToBase64(blob)});}
+ return{file:H.buildProjectFile(project,media),missing:missing};}
+async function exportProjectFile(){
+ if(healthState.busy)return;healthState.busy=true;
+ try{
+  toast('Packing your project backup…','archive');
+  const built=await buildProjectBackup();
+  const blob=new Blob([JSON.stringify(built.file)],
+   {type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;a.download=H.projectFileName(project.name);
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+  toast('Backup downloaded ('+H.formatBytes(blob.size)+')'+
+   (built.missing?(' — warning: '+built.missing+
+    ' media file(s) were missing on this device and are not inside'):''),
+   built.missing?'alert':'checkCircle');
+ }catch(e){toast('Backup failed: '+(e.message||e),'alert');}
+ healthState.busy=false;}
+async function importProjectBackup(obj){
+ const check=H.validateProjectFile(obj);
+ if(!check.ok)throw new Error(check.errors.join(' '));
+ const remapped=H.remapProjectIds(check.project);
+ for(const m of check.media){
+  const newId=remapped.idMap[m.id];
+  if(newId)await blobSet(newId,base64ToBlob(m.data,m.type));}
+ snapshot();
+ project=remapped.project;
+ if(!project.overlays)project.overlays=[];
+ if(!project.texts)project.texts=[];
+ if(!project.audios)project.audios=[];
+ mediaEls={};playhead=0;
+ sel={kind:'clip',id:project.clips[0]?project.clips[0].id:null};
+ await ensureMedia();refresh();save();
+ return check;}
+async function importProjectFile(file){
+ if(healthState.busy)return;healthState.busy=true;
+ try{
+  toast('Reading backup…','archive');
+  const obj=JSON.parse(await file.text());
+  const check=await importProjectBackup(obj);
+  toast('Imported "'+project.name+'" ('+
+   H.formatBytes(check.mediaBytes)+' of media)'+
+   (check.missing.length?(' — '+check.missing.length+
+    ' media file(s) were not in the backup'):''),
+   check.missing.length?'alert':'checkCircle');
+ }catch(e){
+  toast('Import failed: '+(e.message||e),'alert');}
+ healthState.busy=false;}
+async function restoreRecovery(){
+ const rec=healthState.recovery||await kvGet('recovery');
+ if(!rec||!rec.project){toast('No recovery copy found','info');return;}
+ snapshot();project=rec.project;
+ if(!project.overlays)project.overlays=[];
+ mediaEls={};playhead=0;
+ sel={kind:'clip',id:project.clips[0]?project.clips[0].id:null};
+ await ensureMedia();refresh();save();
+ $('#recoveryBanner').hidden=true;
+ toast('Recovery copy restored — undo brings back what you had','history');}
+async function checkRecovery(sessionClean){
+ const rec=await kvGet('recovery');
+ healthState.recovery=rec&&rec.project?rec:null;
+ const decision=H.recoveryDecision(
+  {sessionClean:sessionClean,recovery:rec,current:project});
+ if(!decision.show)return decision;
+ const banner=$('#recoveryBanner');
+ banner.innerHTML=I('history',20)+'<span><b>Welcome back.</b> '+
+  (decision.reason==='unclean-shutdown'?
+   'CutLab did not close cleanly last time. ':'')+
+  'A recovery copy of "'+esc(rec.project.name||'your project')+
+  '" from '+new Date(decision.savedAt).toLocaleString()+
+  ' is saved on this device.</span>'+
+  '<button class="primary" id="recBannerRestore">'+I('history',16)+
+  ' Restore it</button><button class="ghost" id="recBannerDismiss">'+
+  I('x',16)+' Keep current</button>';
+ banner.hidden=false;
+ $('#recBannerRestore').onclick=()=>restoreRecovery();
+ $('#recBannerDismiss').onclick=()=>{banner.hidden=true;};
+ return decision;}
+/* ---- guided tour ---- */
+const tourState={step:-1};
+function renderTourPrompt(){
+ const box=$('#tourPrompt');if(!box)return;
+ let done=false;
+ try{done=!!localStorage.getItem('cutlab-tour-done');}catch(e){}
+ if(done){box.hidden=true;return;}
+ box.innerHTML=I('compass',26)+'<div style="flex:1;min-width:0">'+
+  '<b>New to CutLab?</b><small>One minute, seven stops — media, '+
+  'timeline, magic tools, export, and keeping your work safe.</small></div>'+
+  '<div class="row"><button class="primary" id="tourPromptStart">'+
+  I('play',15)+' Tour</button><button class="ghost" id="tourPromptSkip" '+
+  'aria-label="Dismiss tour prompt">'+I('x',15)+'</button></div>';
+ box.hidden=false;
+ $('#tourPromptStart').onclick=()=>startTour();
+ $('#tourPromptSkip').onclick=()=>{
+  try{localStorage.setItem('cutlab-tour-done','dismissed');}catch(e){}
+  box.hidden=true;};}
+function startTour(){tourState.step=0;showTourStep();}
+function endTour(finished){
+ tourState.step=-1;$('#tourOverlay').hidden=true;
+ try{localStorage.setItem('cutlab-tour-done',
+  finished?'finished':'skipped');}catch(e){}
+ renderTourPrompt();
+ if(finished)toast('Tour done — the sample project is yours to play with','compass');}
+function showTourStep(){
+ const steps=H.TOUR_STEPS,step=steps[tourState.step];
+ if(!step){endTour(true);return;}
+ if(step.tab){const btn=document.querySelector(
+  '#tabs button[data-tab="'+step.tab+'"]');
+  if(btn&&!btn.classList.contains('on'))btn.click();}
+ const overlay=$('#tourOverlay');
+ overlay.innerHTML='<div class="tourSpot" id="tourSpot"></div>'+
+  '<div class="tourCard" role="dialog" aria-label="CutLab tour">'+
+  '<div class="tourIcon">'+I(step.icon,24)+'</div>'+
+  '<h3>'+esc(step.title)+'</h3><p>'+esc(step.body)+'</p>'+
+  '<div class="tourDots">'+steps.map((s,i)=>
+   '<i class="'+(i===tourState.step?'on':'')+'"></i>').join('')+'</div>'+
+  '<div class="tourBtns"><button class="ghost" id="tourSkip">'+
+  'Skip tour</button><div class="spacer"></div>'+
+  (tourState.step>0?'<button class="ghost" id="tourBack">'+
+   I('chevronLeft',16)+' Back</button>':'')+
+  '<button class="primary" id="tourNext">'+
+  (tourState.step===steps.length-1?'Finish':
+   'Next '+I('chevronRight',16))+'</button></div></div>';
+ overlay.hidden=false;
+ const place=()=>{
+  const target=step.target&&document.querySelector(step.target);
+  const spot=$('#tourSpot');
+  if(!target||!spot){if(spot)spot.hidden=true;return;}
+  target.scrollIntoView({block:'nearest'});
+  const r=target.getBoundingClientRect();
+  spot.style.left=Math.max(4,r.left-5)+'px';
+  spot.style.top=Math.max(4,r.top-5)+'px';
+  spot.style.width=Math.min(innerWidth-8,r.width+10)+'px';
+  spot.style.height=Math.min(innerHeight-8,r.height+10)+'px';};
+ requestAnimationFrame(place);
+ $('#tourSkip').onclick=()=>endTour(false);
+ const back=$('#tourBack');
+ if(back)back.onclick=()=>{tourState.step--;showTourStep();};
+ $('#tourNext').onclick=()=>{
+  if(tourState.step>=steps.length-1)endTour(true);
+  else{tourState.step++;showTourStep();}};
+ $('#tourNext').focus();}
 
 
 /* ---------- projects modal ---------- */
@@ -3956,7 +4255,8 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='ArrowRight'){pause();playhead=H.clamp(playhead+(e.shiftKey?5:1),0,total());render(playhead);syncMedia(playhead,false);}
  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?$('#redoBtn').click():$('#undoBtn').click();}
  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();$('#redoBtn').click();}
- else if(e.key==='Escape')$('#modal').hidden=true;});
+ else if(e.key==='Escape'){$('#modal').hidden=true;
+  if(tourState.step>=0)endTour(false);}});
 
 /* ---------- init ---------- */
 (async function init(){
@@ -3967,6 +4267,17 @@ document.addEventListener('keydown',e=>{
   sel={kind:'clip',id:project.clips[0].id};refresh();}
  else await loadSample();
  renderTemplates();renderMyTemplates();
+ /* Day 14: tour prompt + crash-recovery check. The session flag
+    is set to open now and back to clean on pagehide; a crash or
+    killed tab leaves it open, which is the recovery signal. */
+ renderTourPrompt();renderHealth(true);
+ let prevSession=null;
+ try{prevSession=localStorage.getItem('cutlab-session');
+  localStorage.setItem('cutlab-session','open');}catch(e){}
+ addEventListener('pagehide',()=>{
+  try{localStorage.setItem('cutlab-session','clean');}catch(e){}});
+ checkRecovery(prevSession==='open'?false:
+  prevSession==='clean'?true:null).catch(()=>{});
  if('serviceWorker' in navigator)navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update().catch(function () {}); }).catch(()=>{});
  window.__cutlab={get project(){return project;},render,total,loadSample,
   setPlayhead:t=>{playhead=t;render(t);},get playhead(){return playhead;},
@@ -3987,7 +4298,13 @@ document.addEventListener('keydown',e=>{
    autoEnhance:autoEnhanceClip,match:matchClipColour,
    state:()=>colourUI,glOk:()=>!!initGl(),gradeOf:gradeOf},
  transcript:{state:()=>txUI,cut:applyTranscriptCut,selectFillers,
-   render:renderTranscriptPanel,words:transcriptWords}};
+   render:renderTranscriptPanel,words:transcriptWords},
+  health:{state:()=>healthState,render:()=>renderHealth(true),
+   signals:healthSignals,setQuality:setPreviewQuality,
+   quality:()=>previewQualityId,perf:()=>perfState,
+   buildBackup:buildProjectBackup,importBackup:importProjectBackup,
+   checkRecovery:checkRecovery,restoreRecovery:restoreRecovery,
+   startTour:startTour,endTour:endTour,tourState:()=>tourState}};
  const boot=$('#bootLoader');boot.classList.add('done');setTimeout(()=>boot.remove(),450);
 })();
 

@@ -5,6 +5,26 @@ Live: https://iambangees.github.io/cutlab/
 
 **Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
+## Project safety & performance
+
+The Tools tab opens with a safety card. **Preview quality** (Full /
+Balanced / Smooth / Saver) lowers only the editing preview's render
+size — the browser form of proxy preview — so 4K clips and long
+timelines stay fluid on weak phones; exports and cover images always
+render at full preset size, and CutLab suggests a quality from your
+measured preview frame rate and device memory. A plain-language
+**performance read-out** shows preview fps, device memory, cores,
+browser storage and timeline size (unknown values are labelled
+unknown, never guessed). **Project backup** downloads the whole edit
+— timeline plus media — as one `.cutlab.json` file you can keep,
+move to another device, or import back later (importing never
+overwrites media already on the device). **Crash recovery** keeps a
+second autosave copy and offers it back if CutLab ever closes
+unexpectedly. Fast export now **streams to device storage (OPFS)**
+where available, so long exports never hold the whole file in
+memory. New users get a one-minute **guided tour** prompt; it can be
+replayed any time from the safety card.
+
 ## Speed & time
 
 The Clip tab now bends time. **Speed ramps** slow a clip right down on

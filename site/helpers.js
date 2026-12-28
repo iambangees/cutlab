@@ -370,7 +370,13 @@ var ICONS={
  aperture:'<circle cx="12" cy="12" r="9"/><path d="m14.5 8 3.2-1.8M9 9.5 6.8 6.3M8 14.5 4.8 16.3M15 14.5l2.2 3.2M9.5 16h5M14.5 8h-5" opacity=".8"/>',
  rewind:'<path d="M11.5 5.6v12.8c0 .8-.9 1.3-1.6.9L3.2 13a1.15 1.15 0 0 1 0-2l6.7-6.3c.7-.4 1.6.1 1.6.9Z" fill="currentColor" stroke="none"/><path d="M20.5 5.6v12.8c0 .8-.9 1.3-1.6.9L12.2 13a1.15 1.15 0 0 1 0-2l6.7-6.3c.7-.4 1.6.1 1.6.9Z" fill="currentColor" stroke="none"/>',
  boomerang:'<path d="M4.2 9.2A8 8 0 0 1 18.4 5.6"/><path d="M18.9 2.6v3.9h-3.9"/><path d="M19.8 14.8A8 8 0 0 1 5.6 18.4"/><path d="M5.1 21.4v-3.9h3.9"/>',
- snowflake:'<path d="M12 2.8v18.4M4 7.4l16 9.2M20 7.4 4 16.6"/><path d="m8.8 5 3.2 2.6L15.2 5M8.8 19l3.2-2.6 3.2 2.6"/>'
+ snowflake:'<path d="M12 2.8v18.4M4 7.4l16 9.2M20 7.4 4 16.6"/><path d="m8.8 5 3.2 2.6L15.2 5M8.8 19l3.2-2.6 3.2 2.6"/>',
+ shield:'<path d="M12 3 5 5.8v5.4c0 4.6 3 7.8 7 9.8 4-2 7-5.2 7-9.8V5.8Z"/><path d="m8.8 11.8 2.2 2.2 4.2-4.4"/>',
+ compass:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5Z"/><circle cx="12" cy="12" r="1"'+F+'/>',
+ archive:'<rect x="3" y="4" width="18" height="4.5" rx="1.2"/><path d="M5 8.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V8.5"/><path d="M9.5 12.5h5"/>',
+ history:'<path d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3"/><path d="M4.2 20v-4.2h4.2"/><path d="M12 8v4.4l3 1.8"/>',
+ activity:'<path d="M3 12h4l2.5-7 4 14 2.5-7h5"/>',
+ hardDrive:'<path d="M4 13.5 6.2 5.8A2 2 0 0 1 8.1 4.5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 13.5h4l1.2 2h5.6l1.2-2h4"/><circle cx="17.2" cy="17.2" r=".9"'+F+'/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -2318,6 +2324,222 @@ function matchColour(src,ref){
  return{gain:gain,offset:offset};}
 
 
+/* ================= DAY 14: HARDENING + DELIGHT =================
+   Proxy preview, project backup file, crash recovery decision,
+   performance budget, guided tour steps. Pure data/maths here;
+   the app wires storage, downloads and the overlay. */
+
+/* Preview quality = the compositor's render size while editing
+   (the browser-editor form of proxy preview: same layout, fewer
+   pixels to push). Export and cover always render full size. */
+var PREVIEW_QUALITIES=[
+ {id:'full',name:'Full',res:720,icon:'monitor',
+  note:'Sharpest preview. Heaviest on weak phones.'},
+ {id:'balanced',name:'Balanced',res:540,icon:'gauge',
+  note:'Still clear, about 44% fewer pixels to draw.'},
+ {id:'smooth',name:'Smooth',res:360,icon:'zap',
+  note:'Quarter of the pixels. Best for 4K clips and effects.'},
+ {id:'saver',name:'Saver',res:270,icon:'activity',
+  note:'Lightest preview for low-RAM phones and long timelines.'}
+];
+function previewQuality(id){
+ for(var i=0;i<PREVIEW_QUALITIES.length;i++)
+  if(PREVIEW_QUALITIES[i].id===id)return PREVIEW_QUALITIES[i];
+ return PREVIEW_QUALITIES[0];}
+function previewSize(aspect,id){
+ return aspectSize(aspect,previewQuality(id).res);}
+/* Suggest a preview quality from what the device reports and how
+   playback actually performed. fps 0/null = not measured yet. */
+function suggestPreviewQuality(sig){
+ sig=sig||{};
+ var fps=sig.fps>0?sig.fps:null,mem=sig.deviceMemory||null;
+ var clips=sig.clipCount||0;
+ if(fps!=null&&fps<18)
+  return{id:'saver',reason:'Preview is running at about '+
+   Math.round(fps)+' fps — Saver should make it fluid again.'};
+ if(fps!=null&&fps<26)
+  return{id:'smooth',reason:'Preview is running at about '+
+   Math.round(fps)+' fps — Smooth trades a little sharpness for fluid playback.'};
+ if(mem!=null&&mem<=2)
+  return{id:'smooth',reason:'This device reports about '+mem+
+   ' GB of RAM — Smooth keeps big clips from stuttering.'};
+ if(mem!=null&&mem<=4&&clips>=12)
+  return{id:'balanced',reason:'A long timeline on a '+
+   mem+' GB device — Balanced keeps scrubbing responsive.'};
+ if(fps!=null&&fps>=50)
+  return{id:'full',reason:'Preview is holding about '+
+   Math.round(fps)+' fps — this device can afford Full quality.'};
+ return{id:'balanced',
+  reason:'Balanced is the safe default until playback is measured.'};}
+
+/* Guided tour: each step spotlights one place in the editor.
+   tab switches the panel first (null = leave as is). */
+var TOUR_STEPS=[
+ {id:'welcome',icon:'compass',tab:null,target:'#stage',
+  title:'Welcome to CutLab',
+  body:'A full video editor in your browser — free, no watermark, no account. Your files never leave this device. This tour takes about a minute.'},
+ {id:'media',icon:'film',tab:'media',target:'#tabs',
+  title:'Start with media or a template',
+  body:'Add your video and photos in the Media tab, or start from a template with the pacing and text already placed — just swap your clips into the labelled slots.'},
+ {id:'timeline',icon:'layers',tab:null,target:'#timelineWrap',
+  title:'The timeline is your story',
+  body:'Drag clips to reorder, drag their edges to trim, tap Split at the playhead to cut. Text, captions, overlay and audio each get their own track.'},
+ {id:'tools',icon:'wand',tab:'tools',target:'#tabs',
+  title:'Tools do the tedious parts',
+  body:'Auto-captions on your device, silence removal, beat markers, and transcript editing — delete words and the video cuts itself.'},
+ {id:'style',icon:'palette',tab:'filter',target:'#tabs',
+  title:'Make it look intentional',
+  body:'Filters, colour looks, imported LUTs, text styles and stickers. Every clip can have keyframed motion, speed ramps, even background removal.'},
+ {id:'export',icon:'download',tab:null,target:'#exportBtn',
+  title:'Export for where it will live',
+  body:'Presets for TikTok, Reels, YouTube and WhatsApp with honest file-size estimates, a cover-frame picker, and fast export where your device supports it.'},
+ {id:'safety',icon:'shield',tab:'tools',target:'#healthCard',
+  title:'Your work is protected',
+  body:'Projects autosave on this device, crash recovery keeps a second copy, and you can download a project backup file to move or archive an edit. Preview quality lives here too if playback ever stutters.'}
+];
+
+/* ---- project backup file (.cutlab.json) ----
+   One JSON file: the project plus every media blob as base64, so
+   an edit can move between devices or survive a browser wipe.
+   Base64 inflates media by about a third — the UI says so. */
+var PROJECT_FILE_VERSION=1;
+function projectMediaIds(project){
+ var seen={},out=[];
+ function add(item){
+  if(!item||!item.id||item.type==='sample')return;
+  if(seen[item.id])return;seen[item.id]=1;out.push(item.id);}
+ (project&&project.clips||[]).forEach(add);
+ (project&&project.overlays||[]).forEach(add);
+ (project&&project.audios||[]).forEach(add);
+ return out;}
+function buildProjectFile(project,media,now){
+ return{app:'cutlab',kind:'project',version:PROJECT_FILE_VERSION,
+  exportedAt:now||Date.now(),
+  project:JSON.parse(JSON.stringify(project)),
+  media:(media||[]).map(function(m){
+   return{id:m.id,name:m.name||'',type:m.type||'',data:m.data};})};}
+function base64ByteLength(data){
+ if(typeof data!=='string'||!data.length)return 0;
+ var pad=data.endsWith('==')?2:data.endsWith('=')?1:0;
+ return Math.max(0,Math.floor(data.length*3/4)-pad);}
+function validateProjectFile(obj){
+ var errors=[];
+ if(!obj||typeof obj!=='object')
+  return{ok:false,errors:['That file is not a CutLab project backup.']};
+ if(obj.app!=='cutlab'||obj.kind!=='project')
+  errors.push('That file is not a CutLab project backup.');
+ if(!(obj.version>=1&&obj.version<=PROJECT_FILE_VERSION))
+  errors.push('This backup was made by a newer CutLab (version '+
+   obj.version+'). Update CutLab, then import again.');
+ var p=obj.project;
+ if(!p||typeof p!=='object'||!Array.isArray(p.clips))
+  errors.push('The backup has no readable project inside.');
+ if(!Array.isArray(obj.media))
+  errors.push('The backup has no media list.');
+ if(errors.length)return{ok:false,errors:errors};
+ var mediaBytes=0;
+ for(var i=0;i<obj.media.length;i++){
+  var m=obj.media[i];
+  if(!m||typeof m.id!=='string'||typeof m.data!=='string'||
+     !/^[A-Za-z0-9+/=]+$/.test(m.data.slice(0,64))){
+   errors.push('Media item '+(i+1)+' in the backup is damaged.');
+   break;}
+  mediaBytes+=base64ByteLength(m.data);}
+ if(errors.length)return{ok:false,errors:errors};
+ var wanted=projectMediaIds(p);
+ var have={};obj.media.forEach(function(m){have[m.id]=1;});
+ var missing=wanted.filter(function(id){return !have[id];});
+ return{ok:true,errors:[],project:p,media:obj.media,
+  mediaBytes:mediaBytes,missing:missing,
+  exportedAt:obj.exportedAt||null};}
+/* Importing must never overwrite media already on this device:
+   every item gets a fresh id, the project gets a fresh id, and
+   the caller stores each blob under its new id. */
+function remapProjectIds(project,idGen){
+ var gen=idGen||uid;
+ var copy=JSON.parse(JSON.stringify(project));
+ var map={};
+ function remap(item){
+  if(!item||!item.id||item.type==='sample')return;
+  if(!map[item.id])map[item.id]=gen();
+  item.id=map[item.id];}
+ (copy.clips||[]).forEach(remap);
+ (copy.overlays||[]).forEach(remap);
+ (copy.audios||[]).forEach(remap);
+ copy.id=gen();
+ return{project:copy,idMap:map};}
+function projectFileName(projectName){
+ return slugifyName(projectName||'cutlab-project')+'.cutlab.json';}
+
+/* ---- crash recovery ----
+   The app keeps a second autosave copy and a clean-shutdown flag.
+   Offer recovery when the last session did not close cleanly, or
+   when the recovery copy is newer than what loaded. */
+function recoveryDecision(sig){
+ sig=sig||{};
+ var rec=sig.recovery,cur=sig.current;
+ if(!rec||!rec.project||!Array.isArray(rec.project.clips)||
+    !rec.project.clips.length)
+  return{show:false,reason:'no-recovery-copy'};
+ var recAt=rec.savedAt||rec.project.updated||0;
+ var curAt=(cur&&cur.updated)||0;
+ var sameProject=cur&&rec.project.id===cur.id;
+ if(sig.sessionClean===false)
+  return{show:true,reason:'unclean-shutdown',savedAt:recAt,
+   sameProject:!!sameProject};
+ if(recAt>curAt+1500)
+  return{show:true,reason:'recovery-newer',savedAt:recAt,
+   sameProject:!!sameProject};
+ return{show:false,reason:'up-to-date'};}
+
+/* ---- performance budget ----
+   Plain-language rows for the health panel. Levels: ok/warn/bad.
+   Unknown values are reported as unknown, never invented. */
+function perfBudget(sig){
+ sig=sig||{};
+ var rows=[];
+ var fps=sig.fps>0?sig.fps:null;
+ rows.push({id:'fps',label:'Preview playback',
+  value:fps?('about '+Math.round(fps)+' fps'):'press play to measure',
+  level:fps==null?'unknown':fps>=26?'ok':fps>=18?'warn':'bad',
+  note:fps==null?'Measured live while the preview plays.':
+   fps>=26?'Fluid enough to judge cuts and timing.':
+   'Lower the preview quality below for smoother playback.'});
+ var mem=sig.deviceMemory||null;
+ rows.push({id:'memory',label:'Device memory',
+  value:mem?('about '+mem+' GB'):'not reported by this browser',
+  level:mem==null?'unknown':mem>=4?'ok':mem>=2?'warn':'bad',
+  note:mem!=null&&mem<=2?
+   'Use Smooth or Saver preview with big clips.':
+   'Bigger memory handles 4K and long timelines better.'});
+ var cores=sig.cores||null;
+ rows.push({id:'cores',label:'Processor cores',
+  value:cores?String(cores):'not reported by this browser',
+  level:cores==null?'unknown':cores>=4?'ok':'warn',
+  note:'Fast export and captions use every core they can.'});
+ if(sig.quota>0){
+  var frac=(sig.usage||0)/sig.quota;
+  rows.push({id:'storage',label:'Browser storage',
+   value:formatBytes(sig.usage||0)+' of '+formatBytes(sig.quota)+
+    ' ('+Math.round(frac*100)+'%)',
+   level:frac<.7?'ok':frac<.9?'warn':'bad',
+   note:frac>=.7?
+    'Nearly full — download project backups and delete old projects.':
+    'Projects, media and downloaded models live here.'});
+ }else{
+  rows.push({id:'storage',label:'Browser storage',
+   value:'not reported by this browser',level:'unknown',
+   note:'Projects and media are stored on this device.'});}
+ var clips=sig.clipCount||0;
+ rows.push({id:'timeline',label:'Timeline size',
+  value:clips+' clip'+(clips===1?'':'s')+
+   (sig.mediaBytes?(' · '+formatBytes(sig.mediaBytes)+' of media'):''),
+  level:clips<25?'ok':clips<60?'warn':'bad',
+  note:clips>=25?
+   'Long timelines scrub better at Smooth preview quality.':
+   'Comfortable size for this editor.'});
+ return rows;}
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  SPEED_MIN:SPEED_MIN,SPEED_MAX:SPEED_MAX,RAMP_PRESETS:RAMP_PRESETS,
  rampPreset:rampPreset,normalizeRamp:normalizeRamp,rampPoints:rampPoints,
@@ -2397,5 +2619,13 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  parseCube:parseCube,lutFloatToBytes:lutFloatToBytes,
  resampleLut:resampleLut,frameStats:frameStats,
  histogramBins:histogramBins,autoEnhance:autoEnhance,
- matchColour:matchColour};
+ matchColour:matchColour,
+ PREVIEW_QUALITIES:PREVIEW_QUALITIES,previewQuality:previewQuality,
+ previewSize:previewSize,suggestPreviewQuality:suggestPreviewQuality,
+ TOUR_STEPS:TOUR_STEPS,PROJECT_FILE_VERSION:PROJECT_FILE_VERSION,
+ projectMediaIds:projectMediaIds,buildProjectFile:buildProjectFile,
+ base64ByteLength:base64ByteLength,
+ validateProjectFile:validateProjectFile,
+ remapProjectIds:remapProjectIds,projectFileName:projectFileName,
+ recoveryDecision:recoveryDecision,perfBudget:perfBudget};
 });

@@ -895,4 +895,99 @@ ok('replaceSlotClip keeps pacing with ramp',(()=>{
 ok('timeFxActive',H.timeFxActive(hero)&&H.timeFxActive(rev)&&
  !H.timeFxActive({trimStart:0,trimEnd:2,speed:2}));
 
+
+/* Day 14: hardening + delight */
+ok('preview qualities = 4 with descending res',
+ H.PREVIEW_QUALITIES.length===4&&
+ H.PREVIEW_QUALITIES.every((q,i,a)=>i===0||q.res<a[i-1].res));
+ok('previewSize full 9:16 = 406x720',
+ (()=>{const s=H.previewSize('9:16','full');
+  return s.w===406&&s.h===720;})());
+ok('previewSize smooth is quarter pixels',
+ (()=>{const f=H.previewSize('9:16','full'),
+   s=H.previewSize('9:16','smooth');
+  return Math.abs((s.w*s.h)/(f.w*f.h)-0.25)<0.02;})());
+ok('previewQuality falls back to full',
+ H.previewQuality('nope').id==='full');
+ok('suggest saver when fps low',
+ H.suggestPreviewQuality({fps:12}).id==='saver');
+ok('suggest smooth when fps mid',
+ H.suggestPreviewQuality({fps:22}).id==='smooth');
+ok('suggest smooth on 2GB device',
+ H.suggestPreviewQuality({deviceMemory:2}).id==='smooth');
+ok('suggest balanced long timeline 4GB',
+ H.suggestPreviewQuality({deviceMemory:4,clipCount:20}).id==='balanced');
+ok('suggest full when fps high',
+ H.suggestPreviewQuality({fps:58}).id==='full');
+ok('suggest reason always present',
+ !!H.suggestPreviewQuality({}).reason);
+ok('tour steps = 7 with icons+targets',
+ H.TOUR_STEPS.length===7&&
+ H.TOUR_STEPS.every(s=>s.title&&s.body&&H.ICONS[s.icon]&&s.target));
+ok('projectMediaIds skips samples + dedupes',(()=>{
+ const p={clips:[{id:'a',type:'video'},{id:'s',type:'sample'},
+  {id:'a',type:'video'}],overlays:[{id:'o',type:'image'}],
+  audios:[{id:'m',type:'audio'}]};
+ return H.projectMediaIds(p).join(',')==='a,o,m';})());
+const day14Proj={id:'p1',name:'My Edit',aspect:'9:16',
+ clips:[{id:'a',type:'video',name:'clip'}],overlays:[],
+ audios:[{id:'m',type:'audio',name:'song'}],texts:[],updated:1000};
+const day14File=H.buildProjectFile(day14Proj,
+ [{id:'a',name:'clip',type:'video/mp4',data:'QUJD'},
+  {id:'m',name:'song',type:'audio/wav',data:'REVG'}],2000);
+ok('buildProjectFile shape',
+ day14File.app==='cutlab'&&day14File.kind==='project'&&
+ day14File.version===1&&day14File.exportedAt===2000&&
+ day14File.media.length===2);
+ok('validate good backup',(()=>{
+ const v=H.validateProjectFile(day14File);
+ return v.ok&&v.mediaBytes===6&&v.missing.length===0;})());
+ok('validate rejects foreign file',
+ !H.validateProjectFile({app:'other'}).ok);
+ok('validate rejects newer version',
+ !H.validateProjectFile(Object.assign({},day14File,{version:99})).ok);
+ok('validate reports missing media',(()=>{
+ const v=H.validateProjectFile(H.buildProjectFile(day14Proj,
+  [{id:'a',name:'c',type:'video/mp4',data:'QUJD'}]));
+ return v.ok&&v.missing.join(',')==='m';})());
+ok('validate rejects damaged media',
+ !H.validateProjectFile(H.buildProjectFile(day14Proj,
+  [{id:'a',name:'c',type:'x',data:'!!!not-base64!!!'}])).ok);
+ok('base64ByteLength',H.base64ByteLength('QUJD')===3&&
+ H.base64ByteLength('QUI=')===2&&H.base64ByteLength('QQ==')===1);
+ok('remapProjectIds fresh ids + map',(()=>{
+ let n=0;const r=H.remapProjectIds(day14Proj,()=>'new'+(++n));
+ return r.project.id!=='p1'&&r.project.clips[0].id===r.idMap.a&&
+  r.project.audios[0].id===r.idMap.m&&
+  day14Proj.clips[0].id==='a';})());
+ok('projectFileName',H.projectFileName('My Edit!')==='my-edit.cutlab.json');
+const day14Rec={project:{id:'p1',name:'My Edit',
+ clips:[{id:'a'}],updated:5000},savedAt:5000};
+ok('recovery offered after unclean shutdown',
+ H.recoveryDecision({sessionClean:false,recovery:day14Rec,
+  current:{id:'p1',updated:5000}}).show===true);
+ok('recovery offered when copy newer',
+ H.recoveryDecision({sessionClean:true,recovery:day14Rec,
+  current:{id:'p1',updated:1000}}).reason==='recovery-newer');
+ok('recovery quiet when up to date',
+ H.recoveryDecision({sessionClean:true,recovery:day14Rec,
+  current:{id:'p1',updated:5000}}).show===false);
+ok('recovery quiet with no copy',
+ H.recoveryDecision({sessionClean:false,recovery:null,
+  current:null}).show===false);
+ok('perfBudget rows + levels',(()=>{
+ const rows=H.perfBudget({fps:12,deviceMemory:2,cores:8,
+  usage:95,quota:100,clipCount:80,mediaBytes:1048576});
+ const by={};rows.forEach(r=>by[r.id]=r);
+ return rows.length===5&&by.fps.level==='bad'&&
+  by.memory.level==='warn'&&by.cores.level==='ok'&&
+  by.storage.level==='bad'&&by.timeline.level==='bad';})());
+ok('perfBudget unknown never invented',(()=>{
+ const rows=H.perfBudget({});
+ return rows.every(r=>r.level==='unknown'||r.id==='timeline')&&
+  /press play/.test(rows[0].value);})());
+ok('day14 icons exist',
+ ['shield','compass','archive','history','activity','hardDrive']
+  .every(n=>!!H.ICONS[n]));
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

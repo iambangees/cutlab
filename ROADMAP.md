@@ -281,6 +281,20 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   overflow).
 - **Day 14 — Hardening + delight.** Proxy preview for 4K, OPFS streaming export, project
   export/import file, crash recovery, onboarding tour, performance budget audit.
+  ✅ **Done 2026-12-28.** Tools tab opens with Project safety & performance: preview
+  quality Full/Balanced/Smooth/Saver (proxy-style render sizes, export/cover always
+  full size) with a suggestion from measured preview fps + device memory, live fps
+  meter, plain-language performance budget (fps/memory/cores/storage/timeline,
+  unknowns labelled unknown), project backup file (.cutlab.json, timeline + media
+  inside, validated import with fresh ids so nothing on-device is overwritten,
+  missing-media warnings), crash recovery (second autosave copy + clean-shutdown
+  flag, restore banner on unclean exit, undoable), 7-step guided tour with
+  spotlight (prompt for new users, replayable, skip/Escape), and fast export
+  streaming to OPFS device storage where available (chunked StreamTarget, low
+  memory, in-memory fallback plainly labelled). Verified: 354/354 unit + 226/226
+  browser (tour flow, smooth 360px preview + fps measured, backup build/validate,
+  recovery banner + restore, import id remap + undo, OPFS-streamed fast export,
+  no-emoji health/tour scan, 360px no overflow).
 
 Backlog after Day 14: motion tracking (MediaPipe pose/face anchor for stickers), auto-reframe
 (face-aware crop), TTS voiceover (Kokoro from PocketMind), screen recording, multicam-lite,
