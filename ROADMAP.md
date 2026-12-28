@@ -296,9 +296,13 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
   recovery banner + restore, import id remap + undo, OPFS-streamed fast export,
   no-emoji health/tour scan, 360px no overflow).
 
-Backlog after Day 14: motion tracking (MediaPipe pose/face anchor for stickers), auto-reframe
-(face-aware crop), TTS voiceover (Kokoro from PocketMind), screen recording, multicam-lite,
-collaboration links, stock library (Pexels API needs key — owner decision), AI B-roll (server — out).
+- **Day 15 — Motion tracking.** MediaPipe pose/face anchor so stickers/text follow a face
+  or person through the clip.
+  📌 **Picked by owner 2026-12-28** over auto-reframe; scheduled 2026-12-29.
+
+Backlog after Day 15: auto-reframe (face-aware crop), TTS voiceover (Kokoro from PocketMind),
+screen recording, multicam-lite, collaboration links, stock library (Pexels API needs key —
+owner decision), AI B-roll (server — out).
 
 ## 5. Quality bar checklist (every sprint)
 
