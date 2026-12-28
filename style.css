@@ -458,3 +458,44 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .tclip .timeBadge{position:absolute;left:6px;top:3px;display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:800;letter-spacing:.03em;background:rgba(8,20,32,.78);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);padding:1.5px 6px;border-radius:20px;pointer-events:none;white-space:nowrap;z-index:2}
 @media(max-width:480px){.timeFxGrid{grid-template-columns:1fr 1fr 1fr}.timeFxCard small{display:none}.timeFxCard{min-height:62px}.ptName{width:36px}}
 @media (prefers-reduced-motion:reduce){.rampCard{transition:none}}
+
+/* Day 14: hardening + delight */
+.healthTile{background:linear-gradient(140deg,#0f766e,#22c55e)}
+#healthBody{display:flex;flex-direction:column;gap:11px}
+.pqGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.pqCard{flex-direction:column;gap:3px;padding:10px 4px;min-height:76px;background:#171726;text-align:center}
+.pqCard .ic{color:#4ade80}
+.pqCard b{font-size:12.5px;line-height:1.15}
+.pqCard small{color:var(--muted);font-size:10px;line-height:1.3;font-variant-numeric:tabular-nums}
+.pqCard.on{border-color:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.35);background:#0f2417}
+.pqCard.on .ic{color:#fff}
+.perfRows{display:flex;flex-direction:column;gap:6px}
+.perfRow{display:flex;gap:9px;align-items:flex-start;background:#171726;border:1px solid var(--lineSoft);border-radius:11px;padding:8px 10px}
+.perfDot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:4px;background:#8a8aa0}
+.perfRow.ok .perfDot{background:#22c55e}
+.perfRow.warn .perfDot{background:#ffb84d}
+.perfRow.bad .perfDot{background:#ff4d6d}
+.perfRow b{font-size:12.5px}
+.perfRow .perfVal{color:#d8d8ea;font-size:12.5px}
+.perfRow small{display:block;color:var(--muted);font-size:11px;line-height:1.4;margin-top:1px}
+#tourPrompt{display:flex;gap:10px;align-items:center;background:linear-gradient(140deg,#26204a,#17263a);border:1px solid var(--accent);border-radius:14px;padding:12px}
+#tourPrompt .ic{color:#ffb84d;flex:none}
+#tourPrompt b{font-size:13.5px}
+#tourPrompt small{display:block;color:var(--muted);font-size:11.5px;line-height:1.4;margin-top:2px}
+#tourPrompt .row{flex:none}
+#recoveryBanner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:linear-gradient(140deg,#3a2a12,#2a1a33);border-bottom:1px solid #ffb84d;padding:10px 14px;font-size:13px}
+#recoveryBanner .ic{color:#ffb84d;flex:none}
+#recoveryBanner span{flex:1;min-width:200px;line-height:1.45}
+#tourOverlay{position:fixed;inset:0;z-index:60;background:rgba(5,5,10,.66);backdrop-filter:blur(2px)}
+.tourSpot{position:absolute;border:2px solid var(--accent2);border-radius:14px;box-shadow:0 0 0 4px rgba(255,77,141,.25);pointer-events:none;transition:all .25s ease}
+.tourCard{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:min(92vw,430px);background:linear-gradient(165deg,#1e1a38,#14141f 60%);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--shadow)}
+.tourCard .tourIcon{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:var(--grad);color:#fff;margin-bottom:10px}
+.tourCard h3{margin:0 0 6px;font-size:18px}
+.tourCard p{margin:0;color:#c9c9dc;font-size:13.5px;line-height:1.55}
+.tourDots{display:flex;gap:5px;margin:14px 0}
+.tourDots i{width:22px;height:4px;border-radius:3px;background:#33334a}
+.tourDots i.on{background:var(--accent2)}
+.tourBtns{display:flex;gap:8px;align-items:center}
+.tourBtns .spacer{flex:1}
+@media(max-width:480px){.pqGrid{grid-template-columns:repeat(2,1fr)}.pqCard{min-height:64px}}
+@media (prefers-reduced-motion:reduce){.tourSpot{transition:none}}

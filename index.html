@@ -19,6 +19,7 @@
   <button id="exportBtn" class="primary" title="Export video"><span data-icon="download"></span><span class="btnLabel">Export</span></button>
  </div>
 </header>
+<div id="recoveryBanner" hidden></div>
 <main>
  <section id="stageWrap">
   <div id="stage"><canvas id="preview" width="405" height="720"></canvas>
@@ -46,6 +47,7 @@
   </nav>
   <div id="tabBody">
    <div class="tabpage on" id="tab-media">
+    <div id="tourPrompt" hidden></div>
     <div class="propHead"><span data-icon="layout" data-icon-size="15"></span>Templates — start from a finished shape</div>
     <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Pick one and the pacing, text and transitions are already placed. Swap your own video or photo into each labelled slot, edit the words, export. Your current project stays saved under Projects.</span></p>
     <div class="chiprow" id="tplThemes" role="group" aria-label="Template colour theme"></div>
@@ -100,6 +102,11 @@
     <div id="clipProps" class="props"></div>
    </div>
    <div class="tabpage" id="tab-tools">
+    <div class="toolCard" id="healthCard">
+     <div class="toolHead"><span class="toolTile healthTile" data-icon="shield" data-icon-size="22"></span>
+      <div><b>Project safety &amp; performance</b><small>Preview quality for weak phones, a backup file you can keep, crash recovery, and an honest read on this device.</small></div></div>
+     <div id="healthBody"></div>
+    </div>
     <div class="toolCard" id="captionCard">
      <div class="toolHead"><span class="toolTile capTile" data-icon="captions" data-icon-size="22"></span>
       <div><b>Auto-captions</b><small>Speech becomes styled captions on the video. Most people watch muted — captions keep them watching.</small></div></div>
@@ -220,12 +227,13 @@
  </section>
 </main>
 <footer><a href="https://iambangees.github.io/bangees-hub/">More projects by Bangees →</a>
-<span class="note">Speed ramps slow a clip down on the moment and back up (8 curve presets plus a draggable graph), with reverse, boomerang and freeze frame in the Clip tab. Colour grade gives every clip 8 looks, imported .cube LUTs, HSL per colour family, a live histogram, auto-enhance and match-colour between clips — baked into preview and export. Audio polish ducks music under your voice, cleans tone with EQ and a noise gate, normalises loudness, and drops in generated sound effects. Templates give you a finished shape — talking head, product ad, lyrics, photo story, meme, business promo — swap your media into the labelled slots and export, or save your own edit as a template. Overlay track puts a second video over the first (reaction, duet, split screen) with layouts, shapes and blend modes. Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
+<span class="note">Project safety &amp; performance (Tools tab) adds preview quality for weak phones, a downloadable project backup file with your media inside, crash recovery, a guided tour and a device performance read-out — export quality never changes. Speed ramps slow a clip down on the moment and back up (8 curve presets plus a draggable graph), with reverse, boomerang and freeze frame in the Clip tab. Colour grade gives every clip 8 looks, imported .cube LUTs, HSL per colour family, a live histogram, auto-enhance and match-colour between clips — baked into preview and export. Audio polish ducks music under your voice, cleans tone with EQ and a noise gate, normalises loudness, and drops in generated sound effects. Templates give you a finished shape — talking head, product ad, lyrics, photo story, meme, business promo — swap your media into the labelled slots and export, or save your own edit as a template. Overlay track puts a second video over the first (reaction, duet, split screen) with layouts, shapes and blend modes. Auto-captions run on your device (one-time model download, then offline), then transcript editing cuts the video by deleting words. Fast export (WebCodecs) renders quicker than real time where supported, with realtime fallback. Big 4K clips may struggle on low-RAM phones.</span></footer>
 
 <div id="modal" hidden><div class="sheet">
  <h3 id="modalTitle">Export</h3><div id="modalBody"></div>
  <div class="row end"><button class="ghost" id="modalClose"><span data-icon="x" data-icon-size="16"></span> Close</button></div>
 </div></div>
+<div id="tourOverlay" hidden></div>
 <div id="toast" hidden></div>
 <script src="helpers.js"></script><script src="app.js"></script>
 </body></html>
