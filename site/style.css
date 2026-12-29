@@ -499,3 +499,18 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .tourBtns .spacer{flex:1}
 @media(max-width:480px){.pqGrid{grid-template-columns:repeat(2,1fr)}.pqCard{min-height:64px}}
 @media (prefers-reduced-motion:reduce){.tourSpot{transition:none}}
+
+/* Day 15: motion tracking panel */
+.trackPanel{display:flex;flex-direction:column;gap:10px;background:linear-gradient(165deg,#0f2a33,#14141f 58%);border:1px solid var(--line);border-radius:16px;padding:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.trackPanel .propHead{margin-top:0}
+.trackPanel .chiprow button{display:inline-flex;align-items:center;gap:6px;text-transform:none}
+.trackPanel .chiprow button.on .ic{color:#fff}
+.trackPanel>button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.trackPanel>button.on{border-color:#22d3ee;color:#a5f3fc;background:rgba(34,211,238,.12)}
+.trackCount{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#67e8f9;background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.4);padding:2px 8px;border-radius:20px;text-transform:none;white-space:nowrap}
+.trackProg{display:flex;flex-direction:column;gap:6px;background:#0d0d16;border:1px solid var(--lineSoft);border-radius:10px;padding:9px 11px}
+.trackProgLabel{font-size:12px;font-weight:700;color:#d8d8ea;font-variant-numeric:tabular-nums}
+.trackProgBar{display:block;height:8px;border-radius:6px;background:rgba(255,255,255,.09);overflow:hidden}
+.trackProgBar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#22d3ee,#ff4d8d);transition:width .18s ease}
+.trackPanel .trackRun{background:linear-gradient(135deg,#0891b2,#ff4d8d);box-shadow:0 6px 20px rgba(8,145,178,.35)}
+@media (prefers-reduced-motion:reduce){.trackProgBar i{transition:none}}

@@ -1314,6 +1314,153 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await sleep(450);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-health.png')});
 
+
+ // Day 15: motion tracking (tap-object end to end on a synthetic
+ // moving target; face/person are consent-gated, no CDN in sandbox)
+ const trackMp4=path.join(os.tmpdir(),'cutlab-track.mp4');
+ execSync('ffmpeg -y -f lavfi -i color=c=0x14213d:s=270x480:r=30:d=3 '+
+  '-f lavfi -i color=c=white:s=70x70:r=30:d=3 '+
+  '-f lavfi -i color=c=0x14213d:s=34x34:r=30:d=3 '+
+  '-filter_complex "[0]drawgrid=w=45:h=45:t=1:c=white@0.25[bg];'+
+  '[bg][1]overlay=x=\'40+60*t\':y=\'300-40*t\'[a];'+
+  '[a][2]overlay=x=\'58+60*t\':y=\'318-40*t\'" '+
+  '-c:v libx264 -pix_fmt yuv420p -an -shortest '+trackMp4,
+  {stdio:'pipe'});
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  const p=window.__cutlab.project;
+  p.clips=[];p.texts=[];p.overlays=[];p.audios=[];p.captions=null;});
+ await page.click('#tabs button[data-tab="media"]');await sleep(250);
+ const trackInput=await page.$('#mediaInput');
+ await trackInput.uploadFile(trackMp4);
+ await page.waitForFunction(()=>window.__cutlab.project.clips.length===1&&
+  window.__cutlab.project.clips[0].duration>2.9,{timeout:15000});
+ log('moving-target clip imported',true);
+ await page.evaluate(()=>window.__cutlab.setPlayhead(0.2));
+ await page.click('#tabs button[data-tab="sticker"]');await sleep(250);
+ await page.evaluate(()=>document.querySelector(
+  '#shapeGrid button[data-shape="crown"]').click());await sleep(300);
+ await page.click('#tabs button[data-tab="text"]');await sleep(300);
+ log('tracking panel with 3 modes + 5 placements',
+  await page.$$eval('#textProps .trackPanel [data-trackmode]',
+   n=>n.length)===3&&
+  await page.$$eval('#textProps .trackPanel [data-trackplace]',
+   n=>n.length)===5);
+ await page.evaluate(()=>document.querySelector(
+  '#textProps [data-trackmode="face"]').click());await sleep(250);
+ log('face mode is consent-gated, nothing auto-downloads',
+  await page.$eval('#textProps .trackPanel',
+   e=>/230 KB/.test(e.textContent)&&
+    !!e.querySelector('[data-trackload]'))&&
+  await page.evaluate(()=>window.__cutlab.tracking.models.face
+   .status)==='idle');
+ await page.evaluate(()=>document.querySelector(
+  '#textProps [data-trackmode="person"]').click());await sleep(250);
+ log('person mode: 5 body anchors + 5.5 MB consent note',
+  await page.$$eval('#textProps [data-trackanchor]',
+   n=>n.length)===5&&
+  await page.$eval('#textProps .trackPanel',
+   e=>/5\.5 MB/.test(e.textContent)));
+ await page.evaluate(()=>{document.querySelector(
+   '#textProps [data-trackmode="tap"]').click();
+  document.querySelector('#textProps [data-trackplace="on"]').click();});
+ await sleep(250);
+ /* target centre at t=0.2: ((40+12+35)/270, (300-8+35)/480) */
+ await page.evaluate(()=>document.querySelector(
+  '#textProps [data-trackpick]').click());await sleep(200);
+ const picked=await page.evaluate(()=>{
+  const c=document.getElementById('preview'),
+   r=c.getBoundingClientRect();
+  c.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,
+   clientX:r.left+r.width*(87/270),
+   clientY:r.top+r.height*(327/480),pointerId:7}));
+  const pt=window.__cutlab.tracking.ui.point;
+  return pt?{x:pt.x,y:pt.y,t:pt.t}:null;});
+ await sleep(250);
+ log('tap on preview sets the target',
+  !!picked&&Math.abs(picked.x-87/270)<.02&&
+  Math.abs(picked.y-327/480)<.02,JSON.stringify(picked));
+ await page.evaluate(()=>document.querySelector(
+  '#textProps [data-trackrun]').click());
+ await page.waitForFunction(()=>{
+  const t=window.__cutlab.project.texts[0];
+  return t&&t.track&&t.kf&&t.kf.x&&t.kf.x.length>=15;},
+  {timeout:40000,polling:300});
+ const tracked=await page.evaluate(()=>{
+  const t=window.__cutlab.project.texts[0],
+   H=window.__cutlab.helpers;
+  const a=H.kfSample(t,0),b=H.kfSample(t,t.dur);
+  return{meta:t.track,anim:t.anim,x0:a.x,y0:a.y,x1:b.x,y1:b.y,
+   diamonds:t.kf.x.length};});
+ log('sticker tracked the moving target (x .32 -> .77)',
+  Math.abs(tracked.x0-87/270)<.07&&
+  Math.abs(tracked.x1-207/270)<.07&&
+  tracked.y1<tracked.y0-.08&&tracked.anim==='none',
+  JSON.stringify(tracked));
+ log('track meta honest: found most of the scan',
+  tracked.meta.mode==='tap'&&tracked.meta.foundPct>=80&&
+  tracked.diamonds>=15,JSON.stringify(tracked.meta));
+ const emojiTrack=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.querySelector(
+   '#textProps .trackPanel').textContent);});
+ log('no emoji in tracking panel (DOM scan)',!emojiTrack);
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(1.2);
+  const tb=document.getElementById('tabBody');
+  const panel=document.querySelector('#textProps .trackPanel');
+  tb.scrollTop+=panel.getBoundingClientRect().top-
+   tb.getBoundingClientRect().top-8;window.scrollTo(0,0);});
+ await sleep(400);
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-tracking.png')});
+ /* undo removes the whole track, redo brings it back, clear works */
+ await page.evaluate(()=>document.getElementById('undoBtn').click());
+ await sleep(400);
+ log('undo removes tracking + diamonds',
+  await page.evaluate(()=>{const t=window.__cutlab.project.texts[0];
+   return !t.track&&!(t.kf&&t.kf.x);}));
+ await page.evaluate(()=>document.getElementById('redoBtn').click());
+ await sleep(400);
+ log('redo restores tracking',
+  await page.evaluate(()=>{const t=window.__cutlab.project.texts[0];
+   return !!t.track&&t.kf.x.length>=15;}));
+ /* real export with the tracked sticker riding the target */
+ await page.evaluate(()=>{window.scrollTo(0,0);
+  document.getElementById('exportBtn').click();});
+ await sleep(700);
+ await page.evaluate(()=>{document.querySelector(
+   '#expPresets [data-preset="whatsapp"]').click();
+  document.querySelector('#expEngine [data-engine="realtime"]')
+   .click();});
+ await sleep(400);
+ await page.evaluate(()=>document.getElementById('startExport')
+  .scrollIntoView());
+ await page.evaluate(()=>document.getElementById('startExport').click());
+ await page.waitForFunction(()=>
+  document.querySelector('#expOut a[download]'),{timeout:45000});
+ log('export with tracked sticker still green',true);
+ await page.evaluate(()=>document.querySelector('#modalClose')
+  .click());await sleep(300);
+ await page.evaluate(()=>document.querySelector(
+  '#textProps [data-trackclear]').click());await sleep(350);
+ log('clear tracking removes position diamonds',
+  await page.evaluate(()=>{const t=window.__cutlab.project.texts[0];
+   return !t.track&&!(t.kf&&t.kf.x);}));
+ /* mobile: panel fits 360px */
+ await page.setViewport({width:360,height:740});await sleep(400);
+ await page.evaluate(()=>{document.querySelector(
+   '#tabs button[data-tab="text"]').click();
+  document.querySelector('#textProps .trackPanel')
+   .scrollIntoView({block:'start'});});
+ await sleep(450);
+ const overflowTrack=await page.evaluate(()=>
+  document.documentElement.scrollWidth>
+  document.documentElement.clientWidth+1);
+ log('no overflow 360px with tracking panel',!overflowTrack);
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-tracking-mobile.png')});
+ await page.setViewport({width:1280,height:900});await sleep(300);
+
+
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

@@ -113,6 +113,22 @@ jumps. Diamonds show on the timeline clips, survive split / duplicate /
 silence + transcript ripple cuts, and burn into both export engines. The
 sample reaction cam now floats on keyframes.
 
+## Motion tracking
+
+Select a text, sticker or overlay and open **Motion tracking** to make it
+follow something in the video. Three ways to pick the target: **Tap object**
+(tap anything with texture on the preview — a logo, ball or product; no
+download, the patch is followed frame by frame on the device), **Face**
+(MediaPipe face finder, first use asks before downloading a few MB of runtime
++ a 230 KB model), or **Person** (MediaPipe pose tracker, 5.5 MB model;
+follow the head, chest, a hand or the hips). Choose where the follower sits
+(on it / above / below / left / right), smoothness, fine nudges, and whether
+it grows and shrinks with distance. CutLab scans the clip with a progress bar
+and a live marker, then writes the path as ordinary keyframe diamonds — so it
+burns into preview, cover and both exports, every diamond stays tweakable,
+and undo removes the whole track. If the target is lost for most of the scan,
+CutLab says so plainly and changes nothing.
+
 ## Overlay track / PiP
 
 Media tab → **Add overlay video / photo**: a second layer floats over the main clip

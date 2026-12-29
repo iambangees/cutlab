@@ -990,4 +990,162 @@ ok('day14 icons exist',
  ['shield','compass','archive','history','activity','hardDrive']
   .every(n=>!!H.ICONS[n]));
 
+/* Day 15: motion tracking */
+ok('track modes = tap/face/person with icons',
+ H.TRACK_MODES.length===3&&
+ H.TRACK_MODES.every(m=>H.ICONS[m.icon]&&m.note));
+ok('track placements = 5',H.TRACK_PLACEMENTS.length===5&&
+ H.trackPlacement('above').dy<0&&H.trackPlacement('nope').id==='on');
+ok('body anchors cover head/chest/hands/hips',
+ ['head','chest','left-hand','right-hand','hips']
+  .every(id=>H.TRACK_BODY_ANCHORS.some(a=>a.id===id)));
+ok('faceAnchor centre + size',(()=>{const a=H.faceAnchor(
+ {x:.3,y:.2,w:.4,h:.3});
+ return a.x===.5&&a.y===.35&&a.size===.4;})());
+ok('faceAnchor rejects empty box',H.faceAnchor(null)===null&&
+ H.faceAnchor({x:0,y:0,w:0,h:0})===null);
+const poseLm=Array.from({length:33},()=>({x:.5,y:.5,visibility:.9}));
+poseLm[0]={x:.5,y:.15,visibility:.95};
+poseLm[11]={x:.38,y:.3,visibility:.95};
+poseLm[12]={x:.62,y:.3,visibility:.95};
+poseLm[15]={x:.2,y:.55,visibility:.9};
+poseLm[16]={x:.8,y:.55,visibility:.9};
+poseLm[23]={x:.43,y:.6,visibility:.95};
+poseLm[24]={x:.57,y:.6,visibility:.95};
+ok('poseAnchor chest midpoint + shoulder size',(()=>{const a=
+ H.poseAnchor(poseLm,'chest');
+ return Math.abs(a.x-.5)<1e-9&&Math.abs(a.y-.3)<1e-9&&
+  Math.abs(a.size-.24)<1e-9;})());
+ok('poseAnchor head + hand',H.poseAnchor(poseLm,'head').y===.15&&
+ H.poseAnchor(poseLm,'left-hand').x===.2);
+ok('poseAnchor low visibility = missing',(()=>{
+ const lm=poseLm.map(p=>Object.assign({},p));
+ lm[0].visibility=.1;return H.poseAnchor(lm,'head')===null;})());
+ok('poseAnchor rejects short landmark list',
+ H.poseAnchor([{x:0,y:0}],'chest')===null);
+ok('pickDetection largest without prev',
+ H.pickDetection([{x:.2,y:.2,size:.1},{x:.8,y:.8,size:.3}],null)
+  .size===.3);
+ok('pickDetection nearest with prev (no person jump)',
+ H.pickDetection([{x:.2,y:.2,size:.3},{x:.8,y:.8,size:.1}],
+  {x:.75,y:.75}).x===.8);
+ok('pickDetection empty = null',H.pickDetection([],null)===null);
+ok('grayFromRgba luminance',(()=>{const g=H.grayFromRgba(
+ new Uint8ClampedArray([255,0,0,255,0,255,0,255,0,0,255,255]),3,1);
+ return g[0]===76&&g[1]===150&&g[2]===29;})());
+/* synthetic moving target: bright disc with a dark core on texture */
+function trackFrame(w,h,cx,cy){
+ const g=new Uint8ClampedArray(w*h).fill(45);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const d=Math.hypot(x-cx,y-cy);
+  if(d<5)g[y*w+x]=30;else if(d<10)g[y*w+x]=235;
+  else if(d<14)g[y*w+x]=110;}
+ for(let i=0;i<g.length;i++)g[i]+=((i*2654435761)%13)-6;
+ return g;}
+const tw15=160,th15=200;
+const patch15=H.extractPatch(trackFrame(tw15,th15,40,60),
+ tw15,th15,40,60,11);
+ok('extractPatch finds texture',!!patch15&&patch15.std>20);
+ok('extractPatch flat wall = null',
+ H.extractPatch(new Uint8ClampedArray(100*100).fill(128),
+  100,100,50,50,8)===null);
+ok('extractPatch near edge = null',
+ H.extractPatch(trackFrame(tw15,th15,40,60),tw15,th15,4,60,11)===null);
+ok('nccAt identical = 1, shifted lower',(()=>{
+ const f=trackFrame(tw15,th15,40,60);
+ return Math.abs(H.nccAt(f,tw15,th15,patch15,40,60)-1)<.01&&
+  H.nccAt(f,tw15,th15,patch15,90,140)<.55;})());
+ok('nccSearch finds moved target',(()=>{const hit=H.nccSearch(
+ trackFrame(tw15,th15,64,84),tw15,th15,patch15,52,72,26);
+ return hit.x===64&&hit.y===84&&hit.score>.9;})());
+const tracker15=H.createPatchTracker(
+ H.extractPatch(trackFrame(tw15,th15,40,60),tw15,th15,40,60,11),{});
+const trackPts15=[];
+for(let i=0;i<=20;i++){
+ const hit=tracker15.step(trackFrame(tw15,th15,40+i*4,60+i*3),
+  tw15,th15);
+ trackPts15.push({t:i/10,x:hit.x/tw15,y:hit.y/th15,size:.15,
+  score:hit.score,found:hit.found});}
+ok('patch tracker follows 80px move exactly',
+ trackPts15.every((p,i)=>p.found&&
+  Math.abs(p.x-(40+i*4)/tw15)<.01&&
+  Math.abs(p.y-(60+i*3)/th15)<.01));
+ok('patch tracker reports lost on blank frame',(()=>{
+ const tr=H.createPatchTracker(
+  H.extractPatch(trackFrame(tw15,th15,40,60),tw15,th15,40,60,11),{});
+ const hit=tr.step(new Uint8ClampedArray(tw15*th15).fill(90),
+  tw15,th15);
+ return hit.found===false&&hit.x===40&&hit.y===60;})());
+ok('trackStats found % + travel',(()=>{const s=
+ H.trackStats(trackPts15);
+ return s.total===21&&s.foundPct===100&&s.travel>.4;})());
+ok('fillTrackGaps interpolates + holds ends',(()=>{
+ const pts=[{t:0,x:0,y:0,size:.2,found:false},
+  {t:1,x:.2,y:.4,size:.2,found:true},
+  {t:2,x:0,y:0,size:.2,found:false},
+  {t:3,x:.6,y:.8,size:.4,found:true},
+  {t:4,x:0,y:0,size:.2,found:false}];
+ const out=H.fillTrackGaps(pts);
+ return out[0].x===.2&&Math.abs(out[2].x-.4)<1e-9&&
+  Math.abs(out[2].size-.3)<1e-9&&out[4].x===.6&&
+  pts[2].x===0;})());
+ok('smoothTrack keeps ends exact, tames jitter',(()=>{
+ const pts=[];for(let i=0;i<11;i++)pts.push({t:i/10,
+  x:.5+(i%2?.04:-.04),y:.5,size:.2,found:true});
+ const out=H.smoothTrack(pts,1);
+ return out[0].x===pts[0].x&&out[10].x===pts[10].x&&
+  Math.abs(out[5].x-.5)<.02;})());
+ok('smoothTrack amount 0 = raw',(()=>{
+ const pts=[{t:0,x:.1,y:.1,found:true},{t:1,x:.9,y:.9,found:true}];
+ return H.smoothTrack(pts,0)[1].x===.9;})());
+ok('decimateTrack caps + keeps ends',(()=>{
+ const pts=Array.from({length:200},(_,i)=>({t:i,x:i/200,y:0,
+  found:true}));
+ const out=H.decimateTrack(pts,90);
+ return out.length===90&&out[0].t===0&&out[89].t===199;})());
+const kf15=H.trackToKf(trackPts15,{start:0,dur:2,
+ placement:'above',aspect:9/16,smooth:.5,followScale:true});
+ok('trackToKf x/y/scale diamonds span item',
+ kf15.x.length===21&&kf15.y.length===21&&kf15.scale.length===21&&
+ kf15.x[0].t===0&&kf15.x[20].t===2);
+ok('trackToKf above sits over anchor, ends exact',(()=>{
+ const rawY=60/th15,off=.85*.15*(9/16);
+ return Math.abs(kf15.y[0].v-(rawY-off))<.001&&
+  Math.abs(kf15.x[0].v-40/tw15)<.001&&
+  Math.abs(kf15.x[20].v-120/tw15)<.001;})());
+ok('trackToKf scale follows size ratio',(()=>{
+ const pts=[{t:5,x:.5,y:.5,size:.2,found:true},
+  {t:6,x:.5,y:.5,size:.3,found:true},
+  {t:7,x:.5,y:.5,size:.4,found:true}];
+ const kf=H.trackToKf(pts,{start:5,dur:2,smooth:0,
+  followScale:true,baseScale:1});
+ return kf.scale[0].v===1&&kf.scale[1].v===1.5&&
+  kf.scale[2].v===2&&kf.x[0].t===0&&kf.x[2].t===2;})());
+ok('trackToKf no scale unless asked',
+ !H.trackToKf(trackPts15,{start:0,dur:2}).scale);
+ok('trackToKf offset + clamp',(()=>{
+ const pts=[{t:0,x:.98,y:.02,size:.2,found:true},
+  {t:1,x:.99,y:.01,size:.2,found:true}];
+ const kf=H.trackToKf(pts,{start:0,dur:1,smooth:0,
+  offsetX:.1,offsetY:-.1});
+ return kf.x[0].v<=1.2&&kf.y[0].v>=-.2;})());
+ok('trackToKf pins ends when scan starts late',(()=>{
+ const pts=[{t:1.5,x:.3,y:.3,size:.2,found:true},
+  {t:2.5,x:.7,y:.7,size:.2,found:true}];
+ const kf=H.trackToKf(pts,{start:1,dur:2,smooth:0});
+ return kf.x[0].t===0&&kf.x[0].v===.3&&
+  kf.x[kf.x.length-1].t===2;})());
+ok('normalizeTrackMeta round-trip + junk',
+ H.normalizeTrackMeta({mode:'face',points:42,foundPct:88,
+  followScale:true}).points===42&&
+ H.normalizeTrackMeta(null)===null&&
+ H.normalizeTrackMeta({mode:'nope'}).mode==='tap');
+ok('trackSampleTimes ~10/s capped',
+ H.trackSampleTimes(0,2).length===21&&
+ H.trackSampleTimes(3,60).length===141&&
+ H.trackSampleTimes(3,2)[0]===3);
+ok('day15 icons exist',
+ ['track','face','anchor'].every(n=>!!H.ICONS[n]));
+
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

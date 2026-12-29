@@ -376,7 +376,10 @@ var ICONS={
  archive:'<rect x="3" y="4" width="18" height="4.5" rx="1.2"/><path d="M5 8.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V8.5"/><path d="M9.5 12.5h5"/>',
  history:'<path d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3"/><path d="M4.2 20v-4.2h4.2"/><path d="M12 8v4.4l3 1.8"/>',
  activity:'<path d="M3 12h4l2.5-7 4 14 2.5-7h5"/>',
- hardDrive:'<path d="M4 13.5 6.2 5.8A2 2 0 0 1 8.1 4.5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 13.5h4l1.2 2h5.6l1.2-2h4"/><circle cx="17.2" cy="17.2" r=".9"'+F+'/>'
+ hardDrive:'<path d="M4 13.5 6.2 5.8A2 2 0 0 1 8.1 4.5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 13.5h4l1.2 2h5.6l1.2-2h4"/><circle cx="17.2" cy="17.2" r=".9"'+F+'/>',
+ track:'<path d="M4 8V5.2A1.2 1.2 0 0 1 5.2 4H8M16 4h2.8A1.2 1.2 0 0 1 20 5.2V8M20 16v2.8a1.2 1.2 0 0 1-1.2 1.2H16M8 20H5.2A1.2 1.2 0 0 1 4 18.8V16"/><circle cx="12" cy="12" r="3.4"/><path d="M12 5.5v3M12 15.5v3M5.5 12h3M15.5 12h3"/>',
+ face:'<circle cx="12" cy="12" r="8.6"/><path d="M8.8 10.2h.01M15.2 10.2h.01" stroke-width="2.7"/><path d="M8.6 14.6a4.6 4.6 0 0 0 6.8 0"/>',
+ anchor:'<circle cx="12" cy="5.2" r="2.4"/><path d="M12 7.6V20M5 12.5H3.2a9 9 0 0 0 17.6 0H19M8.6 10.4H15.4"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -2540,6 +2543,299 @@ function perfBudget(sig){
    'Comfortable size for this editor.'});
  return rows;}
 
+/* ================= Day 15: motion tracking =================
+   Stickers, text and overlays follow a face, a person, or any object
+   you tap. Three engines, one output: a list of anchor points over
+   time that becomes ordinary position (and optionally scale)
+   keyframes — so preview, cover and both exports follow for free,
+   and every diamond stays tweakable in the Keyframes panel.
+   - Tap object: normalised cross-correlation patch tracking on
+     downscaled grey frames. Zero download, works on anything with
+     texture (a logo, a ball, a product). Pure maths below.
+   - Face: MediaPipe BlazeFace (app.js loads it only after consent).
+   - Person: MediaPipe Pose Landmarker lite (same consent pattern).
+   Points are {t, x, y, size, score, found} with x/y/size as canvas
+   fractions (x of width, y of height, size of width) and t in
+   timeline seconds. */
+var TRACK_MODES=[
+ {id:'tap',name:'Tap object',icon:'cursor',
+  note:'Tap anything with texture — a logo, ball or product. No download.'},
+ {id:'face',name:'Face',icon:'face',
+  note:'Follows a face. Best within about 2 metres of the camera.'},
+ {id:'person',name:'Person',icon:'person',
+  note:'Follows a body point — head, chest or a hand. Full body in frame works best.'}];
+function trackMode(id){
+ for(var i=0;i<TRACK_MODES.length;i++)if(TRACK_MODES[i].id===id)return TRACK_MODES[i];
+ return TRACK_MODES[0];}
+/* Where the follower sits relative to the anchor. Offsets scale with
+   the anchor size so a hat stays on the head as it moves closer. */
+var TRACK_PLACEMENTS=[
+ {id:'on',name:'On it',dx:0,dy:0},
+ {id:'above',name:'Above',dx:0,dy:-0.85},
+ {id:'below',name:'Below',dx:0,dy:0.85},
+ {id:'left',name:'Left',dx:-0.9,dy:0},
+ {id:'right',name:'Right',dx:0.9,dy:0}];
+function trackPlacement(id){
+ for(var i=0;i<TRACK_PLACEMENTS.length;i++)
+  if(TRACK_PLACEMENTS[i].id===id)return TRACK_PLACEMENTS[i];
+ return TRACK_PLACEMENTS[0];}
+/* MediaPipe pose landmark indices (33-point BlazePose topology). */
+var TRACK_BODY_ANCHORS=[
+ {id:'head',name:'Head',pts:[0]},
+ {id:'chest',name:'Chest',pts:[11,12]},
+ {id:'left-hand',name:'Left hand',pts:[15]},
+ {id:'right-hand',name:'Right hand',pts:[16]},
+ {id:'hips',name:'Hips',pts:[23,24]}];
+function trackBodyAnchor(id){
+ for(var i=0;i<TRACK_BODY_ANCHORS.length;i++)
+  if(TRACK_BODY_ANCHORS[i].id===id)return TRACK_BODY_ANCHORS[i];
+ return TRACK_BODY_ANCHORS[1];}
+/* Anchor point + size from a face box (canvas fractions). */
+function faceAnchor(box){
+ if(!box||!(box.w>0)||!(box.h>0))return null;
+ return{x:box.x+box.w/2,y:box.y+box.h/2,size:box.w};}
+/* Anchor point + size from pose landmarks [{x,y,visibility}].
+   Size is shoulder width, a stable proxy for distance. Landmarks
+   the model barely sees (visibility under 0.3) count as missing. */
+function poseAnchor(landmarks,anchorId){
+ if(!landmarks||landmarks.length<25)return null;
+ var spec=trackBodyAnchor(anchorId),sx=0,sy=0,n=0;
+ for(var i=0;i<spec.pts.length;i++){
+  var p=landmarks[spec.pts[i]];
+  if(p&&isFinite(p.x)&&isFinite(p.y)&&
+   (p.visibility==null||p.visibility>=0.3)){sx+=p.x;sy+=p.y;n++;}}
+ if(!n)return null;
+ var l=landmarks[11],r=landmarks[12],size=0.22;
+ if(l&&r&&isFinite(l.x)&&isFinite(r.x))
+  size=Math.max(0.05,Math.abs(r.x-l.x));
+ return{x:sx/n,y:sy/n,size:size};}
+/* Pick which detection to follow: nearest to the previous point so
+   the follower does not jump between people, else the largest. */
+function pickDetection(cands,prev){
+ if(!cands||!cands.length)return null;
+ var best=null,bestKey=Infinity;
+ cands.forEach(function(c){
+  if(!c)return;
+  var key=prev?Math.hypot(c.x-prev.x,c.y-prev.y):-(c.size||0);
+  if(key<bestKey){bestKey=key;best=c;}});
+ return best;}
+/* RGBA pixels -> grey luminance (0..255), one byte per pixel. */
+function grayFromRgba(data,w,h){
+ var out=new Uint8ClampedArray(w*h);
+ for(var i=0,j=0;i<w*h;i++,j+=4)
+  out[i]=(data[j]*0.299+data[j+1]*0.587+data[j+2]*0.114);
+ return out;}
+/* Template patch around (cx,cy) in pixels. Returns null when the
+   patch would leave the frame or is too flat to follow (a blank
+   wall matches everywhere — better to say so than to wander). */
+function extractPatch(gray,w,h,cx,cy,r){
+ cx=Math.round(cx);cy=Math.round(cy);r=Math.max(3,Math.round(r));
+ if(cx-r<0||cy-r<0||cx+r>=w||cy+r>=h)return null;
+ var size=2*r+1,data=new Float32Array(size*size),sum=0,k=0;
+ for(var y=cy-r;y<=cy+r;y++)for(var x=cx-r;x<=cx+r;x++){
+  var v=gray[y*w+x];data[k++]=v;sum+=v;}
+ var mean=sum/data.length,varSum=0;
+ for(var i=0;i<data.length;i++){var d=data[i]-mean;varSum+=d*d;}
+ var std=Math.sqrt(varSum/data.length);
+ if(std<6)return null;
+ var zero=new Float32Array(data.length);
+ for(var j=0;j<data.length;j++)zero[j]=data[j]-mean;
+ return{r:r,size:size,data:zero,norm:Math.sqrt(varSum),std:std,
+  cx:cx,cy:cy};}
+/* Normalised cross-correlation of the patch centred at (cx,cy).
+   1 = identical pattern, 0 = unrelated, negative = inverted. */
+function nccAt(gray,w,h,patch,cx,cy){
+ var r=patch.r;
+ if(cx-r<0||cy-r<0||cx+r>=w||cy+r>=h)return -2;
+ var n=patch.data.length,sum=0;
+ for(var y=cy-r;y<=cy+r;y++){var row=y*w;
+  for(var x=cx-r;x<=cx+r;x++)sum+=gray[row+x];}
+ var mean=sum/n,num=0,varSum=0,k=0;
+ for(var yy=cy-r;yy<=cy+r;yy++){var row2=yy*w;
+  for(var xx=cx-r;xx<=cx+r;xx++){
+   var d=gray[row2+xx]-mean;
+   num+=d*patch.data[k++];varSum+=d*d;}}
+ if(varSum<1e-6)return -2;
+ return num/(Math.sqrt(varSum)*patch.norm);}
+/* Best match near (cx,cy): coarse scan every 2px, then refine the
+   winning neighbourhood at 1px. Keeps a phone-fast search honest. */
+function nccSearch(gray,w,h,patch,cx,cy,radius){
+ var best={x:Math.round(cx),y:Math.round(cy),score:-2};
+ function scan(x0,x1,y0,y1,step){
+  for(var y=y0;y<=y1;y+=step)for(var x=x0;x<=x1;x+=step){
+   var s=nccAt(gray,w,h,patch,x,y);
+   if(s>best.score)best={x:x,y:y,score:s};}}
+ var r=Math.max(2,Math.round(radius));
+ scan(Math.round(cx)-r,Math.round(cx)+r,
+  Math.round(cy)-r,Math.round(cy)+r,2);
+ scan(best.x-2,best.x+2,best.y-2,best.y+2,1);
+ return best;}
+/* Streaming patch tracker: feed grey frames in time order (either
+   direction), get a point per frame. Predicts from velocity, widens
+   the search while lost, and never updates the template from a weak
+   match — drift is the classic failure of template tracking. */
+function createPatchTracker(patch,opts){
+ opts=opts||{};
+ var minScore=opts.minScore==null?0.55:opts.minScore;
+ var baseRadius=opts.radius||26;
+ var pos={x:patch.cx,y:patch.cy},vel={x:0,y:0},lost=0;
+ return{
+  start:{x:patch.cx,y:patch.cy},
+  step:function(gray,w,h){
+   var px=pos.x+vel.x,py=pos.y+vel.y;
+   var radius=baseRadius*(1+Math.min(3,lost)*0.9);
+   var hit=nccSearch(gray,w,h,patch,px,py,radius);
+   if(hit.score<minScore){
+    lost++;vel={x:0,y:0};
+    return{x:pos.x,y:pos.y,score:hit.score,found:false,lost:lost};}
+   var nx=hit.x,ny=hit.y;
+   /* gentle template refresh on strong matches only, so slow
+      lighting/angle change is followed without chasing noise */
+   if(hit.score>0.82){
+    var fresh=extractPatch(gray,w,h,nx,ny,patch.r);
+    if(fresh){
+     for(var i=0;i<patch.data.length;i++)
+      patch.data[i]=patch.data[i]*0.88+fresh.data[i]*0.12;
+     var ns=0;
+     for(var j=0;j<patch.data.length;j++)ns+=patch.data[j]*patch.data[j];
+     patch.norm=Math.sqrt(ns)||patch.norm;}}
+   vel={x:clamp(nx-pos.x,-radius,radius)*0.7,
+    y:clamp(ny-pos.y,-radius,radius)*0.7};
+   pos={x:nx,y:ny};lost=0;
+   return{x:nx,y:ny,score:hit.score,found:true,lost:0};},
+  reset:function(x,y){pos={x:x,y:y};vel={x:0,y:0};lost=0;}};}
+/* Fill missing points by interpolation between found neighbours
+   (ends hold the nearest found point). Input is not mutated. */
+function fillTrackGaps(points){
+ var out=(points||[]).map(function(p){return Object.assign({},p);});
+ var foundIdx=[];
+ out.forEach(function(p,i){if(p.found)foundIdx.push(i);});
+ if(!foundIdx.length)return out;
+ out.forEach(function(p,i){
+  if(p.found)return;
+  var before=null,after=null;
+  foundIdx.forEach(function(fi){
+   if(fi<i)before=fi;
+   if(fi>i&&after==null)after=fi;});
+  if(before!=null&&after!=null){
+   var a=out[before],b=out[after];
+   var f=(b.t-a.t)>1e-6?(p.t-a.t)/(b.t-a.t):0;
+   p.x=a.x+(b.x-a.x)*f;p.y=a.y+(b.y-a.y)*f;
+   if(a.size&&b.size)p.size=a.size+(b.size-a.size)*f;
+   else p.size=a.size||b.size;
+  }else{
+   var src=out[before!=null?before:after];
+   p.x=src.x;p.y=src.y;p.size=src.size;}
+  p.filled=true;});
+ return out;}
+/* Smooth a track: amount 0 keeps raw points, 1 is a wide moving
+   average. Gaps are filled first so a lost stretch glides instead
+   of snapping. Size is smoothed too (scale following). */
+function smoothTrack(points,amount){
+ var pts=fillTrackGaps(points);
+ var a=clamp(amount==null?0.5:amount,0,1);
+ if(a<=0.01||pts.length<3)return pts;
+ var half=Math.max(1,Math.round(a*4));
+ return pts.map(function(p,i){
+  var sx=0,sy=0,ss=0,sw=0;
+  for(var j=Math.max(0,i-half);j<=Math.min(pts.length-1,i+half);j++){
+   var wgt=1-Math.abs(j-i)/(half+1);
+   sx+=pts[j].x*wgt;sy+=pts[j].y*wgt;
+   ss+=(pts[j].size||0)*wgt;sw+=wgt;}
+  var n=Object.assign({},p);
+  n.x=sx/sw;n.y=sy/sw;
+  if(p.size)n.size=ss/sw;
+  /* ends stay exact: the follower starts and lands on the anchor */
+  if(i===0||i===pts.length-1){n.x=p.x;n.y=p.y;n.size=p.size;}
+  return n;});}
+/* Cap keyframe count: even sampling that always keeps both ends.
+   Linear tweens between sampled points read as smooth motion once
+   the track itself is smoothed. */
+function decimateTrack(points,maxPoints){
+ var pts=(points||[]).slice();
+ maxPoints=Math.max(2,maxPoints||90);
+ if(pts.length<=maxPoints)return pts;
+ var out=[];
+ for(var i=0;i<maxPoints;i++){
+  var idx=Math.round(i*(pts.length-1)/(maxPoints-1));
+  if(!out.length||out[out.length-1]!==pts[idx])out.push(pts[idx]);}
+ return out;}
+function trackStats(points){
+ var pts=points||[],found=0,travel=0,prev=null;
+ pts.forEach(function(p){
+  if(p.found)found++;
+  if(prev&&isFinite(p.x)&&isFinite(prev.x))
+   travel+=Math.hypot(p.x-prev.x,p.y-prev.y);
+  prev=p;});
+ return{total:pts.length,found:found,
+  foundPct:pts.length?Math.round(found/pts.length*100):0,
+  travel:Math.round(travel*1000)/1000};}
+/* Anchor points -> keyframes for one follower item.
+   opts: {start, dur, placement, offsetX, offsetY, aspect (w/h),
+   followScale, baseScale}. Placement offsets are in anchor-size
+   units; y offsets convert through the aspect so "above" moves the
+   same visual distance on a tall frame as on a wide one. Scale
+   follows anchor size relative to its first found size. */
+function trackToKf(points,opts){
+ opts=opts||{};
+ var start=opts.start||0,dur=Math.max(0.1,opts.dur||1);
+ var place=trackPlacement(opts.placement);
+ var aspect=opts.aspect||9/16;
+ var ox=opts.offsetX||0,oy=opts.offsetY||0;
+ var pts=decimateTrack(smoothTrack(points,opts.smooth),
+  opts.maxPoints||90);
+ if(!pts.length)return null;
+ var refSize=null;
+ pts.forEach(function(p){
+  if(refSize==null&&p.found&&p.size>0)refSize=p.size;});
+ if(refSize==null)refSize=pts[0].size||0.2;
+ var xs=[],ys=[],scales=[];
+ pts.forEach(function(p){
+  var size=p.size||refSize;
+  var t=kfRound(clamp(p.t-start,0,dur),3);
+  xs.push({t:t,v:kfRound(clamp(p.x+place.dx*size+ox,-0.2,1.2),4),
+   e:'linear'});
+  ys.push({t:t,v:kfRound(clamp(
+   p.y+place.dy*size*aspect+oy,-0.2,1.2),4),e:'linear'});
+  if(opts.followScale)
+   scales.push({t:t,e:'linear',v:kfRound(clamp(
+    (opts.baseScale||1)*(size/refSize),0.1,2.5),4)});});
+ /* hold the ends: first/last diamonds pinned to the item bounds */
+ function pin(list){
+  if(list.length&&list[0].t>0)
+   list.unshift({t:0,v:list[0].v,e:'linear'});
+  if(list.length&&list[list.length-1].t<dur)
+   list.push({t:kfRound(dur,3),v:list[list.length-1].v,e:'linear'});
+  /* drop duplicate times, keeping the last value at each time */
+  var out=[];
+  list.forEach(function(k){
+   if(out.length&&Math.abs(out[out.length-1].t-k.t)<0.001)
+    out[out.length-1]=k;
+   else out.push(k);});
+  return out;}
+ var kf={x:pin(xs),y:pin(ys)};
+ if(opts.followScale&&scales.length)kf.scale=pin(scales);
+ return kf;}
+/* What the panel remembers about a finished track. */
+function normalizeTrackMeta(meta){
+ if(!meta||typeof meta!=='object')return null;
+ return{mode:trackMode(meta.mode).id,
+  anchor:meta.anchor||null,placement:meta.placement||'on',
+  points:Math.max(0,Math.round(meta.points||0)),
+  foundPct:clamp(Math.round(meta.foundPct||0),0,100),
+  followScale:!!meta.followScale,
+  at:meta.at||0};}
+/* Sample times across a follower's window: about 10 a second,
+   capped so a long clip stays a short scan on a phone. */
+function trackSampleTimes(start,dur){
+ dur=Math.max(0.1,dur||1);
+ var n=clamp(Math.round(dur*10)+1,5,141);
+ var out=[];
+ for(var i=0;i<n;i++)out.push(
+  Math.round((start+dur*i/(n-1))*1000)/1000);
+ return out;}
+
+
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  SPEED_MIN:SPEED_MIN,SPEED_MAX:SPEED_MAX,RAMP_PRESETS:RAMP_PRESETS,
  rampPreset:rampPreset,normalizeRamp:normalizeRamp,rampPoints:rampPoints,
@@ -2627,5 +2923,16 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  base64ByteLength:base64ByteLength,
  validateProjectFile:validateProjectFile,
  remapProjectIds:remapProjectIds,projectFileName:projectFileName,
- recoveryDecision:recoveryDecision,perfBudget:perfBudget};
+ recoveryDecision:recoveryDecision,perfBudget:perfBudget,
+ TRACK_MODES:TRACK_MODES,trackMode:trackMode,
+ TRACK_PLACEMENTS:TRACK_PLACEMENTS,trackPlacement:trackPlacement,
+ TRACK_BODY_ANCHORS:TRACK_BODY_ANCHORS,trackBodyAnchor:trackBodyAnchor,
+ faceAnchor:faceAnchor,poseAnchor:poseAnchor,
+ pickDetection:pickDetection,grayFromRgba:grayFromRgba,
+ extractPatch:extractPatch,nccAt:nccAt,nccSearch:nccSearch,
+ createPatchTracker:createPatchTracker,fillTrackGaps:fillTrackGaps,
+ smoothTrack:smoothTrack,decimateTrack:decimateTrack,
+ trackStats:trackStats,trackToKf:trackToKf,
+ normalizeTrackMeta:normalizeTrackMeta,
+ trackSampleTimes:trackSampleTimes};
 });

@@ -299,9 +299,27 @@ Ordered by user-impact ÷ effort. Every sprint: feature + tests + screenshot + l
 - **Day 15 — Motion tracking.** MediaPipe pose/face anchor so stickers/text follow a face
   or person through the clip.
   📌 **Picked by owner 2026-12-28** over auto-reframe; scheduled 2026-12-29.
+  ✅ **Done 2026-12-29.** Motion tracking panel on text/sticker/overlay props, three
+  engines writing ordinary keyframe diamonds (preview/cover/both exports follow, every
+  diamond tweakable, undo removes the track): Tap object (zero-download normalised
+  cross-correlation patch tracking on downscaled grey frames — tap anything with texture,
+  target-size slider, auto-widens a too-plain patch, velocity prediction, search widens
+  while lost, template only refreshes on strong matches), Face (MediaPipe BlazeFace,
+  explicit consent, ~230 KB model) and Person (MediaPipe Pose Landmarker lite, 5.5 MB,
+  head/chest/left hand/right hand/hips anchors, stays with the person it started on).
+  Placement on/above/below/left/right scaled by anchor size, smoothness + nudge sliders,
+  grow/shrink-with-distance scale keyframes, scan progress with live anchor marker +
+  cancel, honest seen-in-% report, plain failure with nothing changed when the target is
+  lost most of the scan, clear-tracking button. Verified: 388/388 unit + 239/239 browser
+  (synthetic moving target tracked end to end x .32→.77, 21 diamonds, 100% found,
+  undo/redo/clear, consent gates with no auto-download, no-emoji tracking scan, 360px
+  no overflow, real export with tracked sticker green). Face/person model downloads
+  not run in sandbox (no CDN) — owner's first Download tap on a selfie clip is the
+  live proof, same as Days 5/9.
 
-Backlog after Day 15: auto-reframe (face-aware crop), TTS voiceover (Kokoro from PocketMind),
-screen recording, multicam-lite, collaboration links, stock library (Pexels API needs key —
+Backlog after Day 15: **Day 16 next — auto-reframe (face-aware crop)** unless owner
+redirects; then TTS voiceover (Kokoro from PocketMind), screen recording,
+multicam-lite, collaboration links, stock library (Pexels API needs key —
 owner decision), AI B-roll (server — out).
 
 ## 5. Quality bar checklist (every sprint)
