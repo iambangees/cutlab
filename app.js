@@ -1016,6 +1016,8 @@ function render(t,skipDom){
  for(const tx of project.texts){if(t<tx.start||t>tx.start+tx.dur)continue;drawText(tx,t,w,h);}
  drawCaptions(t,w,h);
  if(!skipDom)drawOverlaySelection(t,w,h);
+ if(!skipDom&&trackUI.point&&Math.abs(t-trackUI.point.t)<.06)
+  drawTrackMarkerAt(trackUI.point.x,trackUI.point.y);
  if(!skipDom){$('#timeLabel').textContent=H.fmtTime(t)+' / '+H.fmtTime(total());
   const ph=$('#playhead');if(ph)ph.style.left=(56+t*pxPerSec)+'px';
   $('#stageHint').style.display=project.clips.length?'none':'flex';
@@ -1333,6 +1335,22 @@ canvas.addEventListener('pointerdown',e=>{
   renderProps();render(playhead);save();e.preventDefault();return;}
  const rect=canvas.getBoundingClientRect();
  const fx=(e.clientX-rect.left)/rect.width,fy=(e.clientY-rect.top)/rect.height;
+ if(trackUI.pick){ /* Day 15: tap the thing to follow */
+  const pickItem=trackUI.pick.kind==='overlay'
+   ?overlays().find(o=>o.id===trackUI.pick.id)
+   :project.texts.find(x=>x.id===trackUI.pick.id);
+  if(pickItem&&(playhead<pickItem.start||
+   playhead>pickItem.start+pickItem.dur)){
+   toast('Move the playhead inside this '+
+    trackItemLabel(trackUI.pick.kind,pickItem)+
+    ' first, then tap the target','timer');
+   e.preventDefault();return;}
+  trackUI.point={id:trackUI.pick.id,
+   x:H.clamp(fx,0,1),y:H.clamp(fy,0,1),t:playhead};
+  trackUI.pick=null;trackUI.error='';
+  renderProps();render(playhead);
+  toast('Target set — now Track & attach','track');
+  e.preventDefault();return;}
  const ratio=canvas.width/canvas.height;
  const act=H.overlayAt(overlays(),playhead);
  let hit=null;
@@ -1843,6 +1861,413 @@ function updateKfPlayhead(){
   const gp=panel.querySelector('.kfGraphPlay');
   if(gp){gp.setAttribute('x1',frac*100);gp.setAttribute('x2',frac*100);}});}
 
+
+/* ---------- Day 15: motion tracking ----------
+   Attach this text/sticker/overlay to a face, a person, or any
+   tapped object. The scan walks the item's window frame by frame
+   (seeking the real clip), collects anchor points, and writes them
+   as position (+ optional scale) keyframes — preview, cover and
+   both exports then follow for free, diamonds tweakable above.
+   Tap-object tracking is on-device patch matching, no download.
+   Face/person use MediaPipe, loaded ONLY after the download tap
+   (face model ~230 KB, pose lite ~5.5 MB, runtime a few MB shared
+   with Day 9 person cutout, all cached afterwards). */
+const trackUI={mode:'tap',anchor:'chest',placement:'above',smooth:.5,
+ offsetX:0,offsetY:0,followScale:false,patchR:14,busy:false,
+ cancel:false,progress:0,pick:null,point:null,error:''};
+const trackModels={face:{status:'idle',obj:null,error:''},
+ person:{status:'idle',obj:null,error:''}};
+let visionPromise=null;
+function loadVision(){
+ if(!visionPromise)visionPromise=(async()=>{
+  const vision=await import(
+   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+  const fileset=await vision.FilesetResolver.forVisionTasks(
+   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  return{vision,fileset};})().catch(e=>{visionPromise=null;throw e;});
+ return visionPromise;}
+async function loadTrackModel(mode){
+ const slot=trackModels[mode];
+ if(slot.obj)return slot.obj;
+ if(slot.status==='loading')throw new Error('loading');
+ slot.status='loading';slot.error='';renderProps();
+ try{
+  const{vision,fileset}=await loadVision();
+  const make=delegate=>mode==='face'
+   ?vision.FaceDetector.createFromOptions(fileset,{
+     baseOptions:{delegate:delegate,
+      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'},
+     runningMode:'IMAGE',minDetectionConfidence:.5})
+   :vision.PoseLandmarker.createFromOptions(fileset,{
+     baseOptions:{delegate:delegate,
+      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},
+     runningMode:'IMAGE',numPoses:2,
+     minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5});
+  try{slot.obj=await make('GPU');}
+  catch(e){slot.obj=await make('CPU');}
+  slot.status='ready';
+ }catch(e){slot.status='error';
+  slot.error=(e&&e.message)||'download failed';}
+ renderProps();
+ if(slot.status!=='ready')throw new Error(slot.error||'model failed');
+ return slot.obj;}
+function trackItemLabel(kind,item){
+ return kind==='overlay'?'overlay':(item.shape?'sticker':'text');}
+function trackPanelHtml(item,kind){
+ const ui=trackUI,meta=H.normalizeTrackMeta(item.track);
+ const label=trackItemLabel(kind,item);
+ const model=ui.mode==='tap'?null:trackModels[ui.mode];
+ const pointHere=ui.point&&ui.point.id===item.id?ui.point:null;
+ const picking=ui.pick&&ui.pick.id===item.id;
+ let html='<div class="trackPanel" data-kind="'+kind+'">'+
+  '<div class="propHead">'+I('track',15)+'Motion tracking'+
+  (meta?'<span class="trackCount">'+I('check',12)+' '+
+   H.trackMode(meta.mode).name+' · '+meta.points+' diamonds</span>':'')+
+  '</div>'+
+  '<p class="note">'+I('info',14)+'<span>Make this '+label+
+  ' follow something in the video. CutLab scans the clip and writes the path as keyframe diamonds — tweak them above, undo removes the lot.</span></p>'+
+  '<div class="chiprow">'+H.TRACK_MODES.map(m=>
+   '<button data-trackmode="'+m.id+'" class="'+
+   (ui.mode===m.id?'on':'')+'" title="'+m.note+'">'+
+   I(m.icon,15)+m.name+'</button>').join('')+'</div>'+
+  '<p class="note">'+I(ui.mode==='tap'?'cursor':ui.mode==='face'?'face':'person',14)+
+  '<span>'+H.trackMode(ui.mode).note+'</span></p>';
+ if(ui.mode==='tap'){
+  html+='<button data-trackpick class="'+(picking?'on':'')+'">'+
+   I('cursor',15)+(picking
+    ?'Now tap the target on the preview…'
+    :pointHere?'Target set — tap again to move it'
+    :'Tap target on preview')+'</button>';
+  if(pointHere)html+='<p class="note">'+I('track',14)+
+   '<span>Target at '+H.fmtTime(pointHere.t)+' ('+
+   Math.round(pointHere.x*100)+'%, '+Math.round(pointHere.y*100)+
+   '%). Pick a detailed spot — an eye, logo or edge. A blank wall has nothing to hold on to.</span></p>';
+  html+='<label><span class="sliderLabel"><span>Target size</span><b>'+
+   (ui.patchR<=10?'Small':ui.patchR>=19?'Large':'Medium')+
+   '</b></span><input type="range" data-trackrange="patchR" '+
+   'min="8" max="24" step="1" value="'+ui.patchR+
+   '" aria-label="Tracked target size"></label>'+
+   '<p class="note">'+I('info',14)+'<span>Small for a logo or eye, large for a whole product or shirt pattern. If the spot you tapped is too plain, CutLab widens the target on its own. Works best when the target stays visible and does not spin or change size a lot.</span></p>';
+ }else if(model.status==='ready'){
+  html+='<p class="note">'+I('checkCircle',14)+'<span>'+
+   (ui.mode==='face'?'Face finder':'Person tracker')+
+   ' ready on this device. One clear '+(ui.mode==='face'?'face':'person')+
+   ' works best; with two in frame it stays with the one it started on.</span></p>';
+ }else if(model.status==='loading'){
+  html+='<p class="note">'+I('timer',14)+'<span>Downloading… keep this tab open.</span></p>';
+ }else{
+  html+='<p class="note">'+I('download',14)+'<span>First use downloads the '+
+   (ui.mode==='face'
+    ?'face finder once (a few MB runtime + a small 230 KB model)'
+    :'person tracker once (a few MB runtime + a 5.5 MB model)')+
+   ', then it is cached. Your video never leaves this device. Tap object tracking needs no download at all.</span></p>'+
+   '<button class="big" data-trackload>'+I('download',17)+
+   ' Download '+(ui.mode==='face'?'face finder':'person tracker')+
+   '</button>'+
+   (model.status==='error'
+    ?'<p class="note">'+I('alert',14)+'<span>Download failed ('+
+     esc(model.error)+'). Check your connection and try again.</span></p>'
+    :'');
+ }
+ if(ui.mode==='person')
+  html+='<div class="propHead">'+I('anchor',15)+'Follow which point?</div>'+
+   '<div class="chiprow">'+H.TRACK_BODY_ANCHORS.map(a=>
+    '<button data-trackanchor="'+a.id+'" class="'+
+    (ui.anchor===a.id?'on':'')+'">'+a.name+'</button>').join('')+
+   '</div>';
+ html+='<div class="propHead">'+I('move',15)+'Sit where?</div>'+
+  '<div class="chiprow">'+H.TRACK_PLACEMENTS.map(p=>
+   '<button data-trackplace="'+p.id+'" class="'+
+   (ui.placement===p.id?'on':'')+'">'+p.name+'</button>').join('')+
+  '</div>'+
+  '<label><span class="sliderLabel"><span>Smoothness</span><b>'+
+  Math.round(ui.smooth*100)+'%</b></span>'+
+  '<input type="range" data-trackrange="smooth" min="0" max="1" '+
+  'step="0.05" value="'+ui.smooth+'" aria-label="Tracking smoothness"></label>'+
+  '<div class="grid2">'+
+  '<label><span class="sliderLabel"><span>Nudge X</span><b>'+
+  Math.round(ui.offsetX*100)+'%</b></span>'+
+  '<input type="range" data-trackrange="offsetX" min="-0.3" max="0.3" '+
+  'step="0.01" value="'+ui.offsetX+'" aria-label="Tracking offset X"></label>'+
+  '<label><span class="sliderLabel"><span>Nudge Y</span><b>'+
+  Math.round(ui.offsetY*100)+'%</b></span>'+
+  '<input type="range" data-trackrange="offsetY" min="-0.3" max="0.3" '+
+  'step="0.01" value="'+ui.offsetY+'" aria-label="Tracking offset Y"></label>'+
+  '</div>';
+ if(ui.mode!=='tap')
+  html+='<label class="checkRow"><input type="checkbox" '+
+   'data-trackscale '+(ui.followScale?'checked':'')+
+   '><span>Grow and shrink with distance (scale keyframes too)</span></label>';
+ if(ui.busy)
+  html+='<div class="trackProg" role="progressbar" aria-valuenow="'+
+   Math.round(ui.progress*100)+'" aria-valuemin="0" aria-valuemax="100">'+
+   '<span class="trackProgLabel">Scanning the clip… '+
+   Math.round(ui.progress*100)+'%</span>'+
+   '<span class="trackProgBar"><i style="width:'+
+   Math.round(ui.progress*100)+'%"></i></span></div>'+
+   '<button data-trackcancel>'+I('x',15)+' Cancel scan</button>';
+ else
+  html+='<button class="big trackRun" data-trackrun>'+
+   I('track',17)+' Track &amp; attach</button>';
+ if(ui.error)
+  html+='<p class="note">'+I('alert',14)+'<span>'+esc(ui.error)+
+   '</span></p>';
+ if(meta&&!ui.busy)
+  html+='<p class="note">'+I('checkCircle',14)+'<span>Attached to '+
+   (meta.mode==='person'
+    ?'the '+H.trackBodyAnchor(meta.anchor).name.toLowerCase()
+    :meta.mode==='face'?'a face':'your tapped target')+
+   ', seen in '+meta.foundPct+'% of the scan. Re-track after trimming the clip, or clear it below.</span></p>'+
+   '<button data-trackclear class="kfDanger">'+I('eraser',15)+
+   'Clear tracking</button>';
+ html+='</div>';
+ return html;}
+function bindTrackPanel(box,item,kind){
+ const panel=box.querySelector('.trackPanel[data-kind="'+kind+'"]');
+ if(!panel)return;
+ const ui=trackUI;
+ panel.querySelectorAll('[data-trackmode]').forEach(b=>b.onclick=()=>{
+  ui.mode=b.dataset.trackmode;ui.error='';renderProps();});
+ panel.querySelectorAll('[data-trackanchor]').forEach(b=>b.onclick=()=>{
+  ui.anchor=b.dataset.trackanchor;renderProps();});
+ panel.querySelectorAll('[data-trackplace]').forEach(b=>b.onclick=()=>{
+  ui.placement=b.dataset.trackplace;renderProps();});
+ panel.querySelectorAll('[data-trackrange]').forEach(inp=>{
+  inp.oninput=e=>{
+   ui[inp.dataset.trackrange]=parseFloat(e.target.value);
+   const lab=inp.closest('label').querySelector('b');
+   if(lab)lab.textContent=inp.dataset.trackrange==='patchR'
+    ?(ui.patchR<=10?'Small':ui.patchR>=19?'Large':'Medium')
+    :Math.round(parseFloat(e.target.value)*100)+'%';};});
+ const sc=panel.querySelector('[data-trackscale]');
+ if(sc)sc.onchange=e=>{ui.followScale=e.target.checked;};
+ const pick=panel.querySelector('[data-trackpick]');
+ if(pick)pick.onclick=()=>{
+  if(ui.pick&&ui.pick.id===item.id){ui.pick=null;renderProps();return;}
+  ui.pick={kind:kind,id:item.id};ui.error='';
+  if(playhead<item.start||playhead>item.start+item.dur){
+   playhead=H.clamp(item.start+Math.min(.1,item.dur/2),0,total());
+   syncMedia(playhead,false);}
+  renderProps();render(playhead);
+  toast('Tap the thing to follow, right on the preview','track');};
+ const load=panel.querySelector('[data-trackload]');
+ if(load)load.onclick=async()=>{
+  try{await loadTrackModel(ui.mode);
+   toast((ui.mode==='face'?'Face finder':'Person tracker')+
+    ' ready — tap Track & attach','track');}
+  catch(e){toast('Download failed — tap object tracking needs no download','alert');}};
+ const run=panel.querySelector('[data-trackrun]');
+ if(run)run.onclick=()=>runTracking(item,kind);
+ const cancel=panel.querySelector('[data-trackcancel]');
+ if(cancel)cancel.onclick=()=>{ui.cancel=true;};
+ const clear=panel.querySelector('[data-trackclear]');
+ if(clear)clear.onclick=()=>{
+  snapshot();
+  const meta=H.normalizeTrackMeta(item.track);
+  if(item.kf){delete item.kf.x;delete item.kf.y;
+   if(meta&&meta.followScale)delete item.kf.scale;
+   if(!Object.keys(item.kf).length)item.kf=null;}
+  item.track=null;ui.error='';
+  renderTimeline();renderProps();render(playhead);save();
+  toast('Tracking cleared — undo restores','eraser');};}
+/* Preview-only anchor marker (never in export: render(skipDom)
+   paths and the export compositor do not draw it). */
+function drawTrackMarkerAt(x,y){
+ const w=canvas.width,h=canvas.height,cx=x*w,cy=y*h,r=w*.045;
+ ctx.save();
+ ctx.strokeStyle='#ff4d8d';ctx.lineWidth=Math.max(2,w/180);
+ ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.stroke();
+ ctx.strokeStyle='rgba(255,255,255,.95)';
+ ctx.lineWidth=Math.max(1.5,w/260);
+ ctx.beginPath();
+ ctx.moveTo(cx-r*1.5,cy);ctx.lineTo(cx-r*.45,cy);
+ ctx.moveTo(cx+r*.45,cy);ctx.lineTo(cx+r*1.5,cy);
+ ctx.moveTo(cx,cy-r*1.5);ctx.lineTo(cx,cy-r*.45);
+ ctx.moveTo(cx,cy+r*.45);ctx.lineTo(cx,cy+r*1.5);
+ ctx.stroke();
+ ctx.fillStyle='#ff4d8d';
+ ctx.beginPath();ctx.arc(cx,cy,Math.max(2.5,w/140),0,7);ctx.fill();
+ ctx.restore();}
+const trackCanvas=document.createElement('canvas');
+/* Paint the main-clip frame at timeline t into the scan canvas,
+   cover-cropped and zoomed exactly as the preview shows it, so
+   anchor fractions land where the user sees them. Clip effects
+   (shake/drift) are not applied — the note in the panel covers
+   re-tracking; a baked effect would fight the follower anyway. */
+async function captureTrackFrame(t){
+ const at=H.clipAt(project.clips,t);
+ if(!at)return null;
+ const clip=at.clip;
+ if(clip.type!=='sample'&&!mediaEls[clip.id])return null;
+ const srcT=H.sourceTime(clip,at.local);
+ const m=mediaEls[clip.id];
+ if(clip.type==='video'&&m&&m.el){
+  m.el.pause();await seekElement(m.el,srcT);}
+ const size=H.aspectSize(project.aspect,720);
+ const tw=288,th=Math.max(2,Math.round(tw*size.h/size.w));
+ if(trackCanvas.width!==tw||trackCanvas.height!==th){
+  trackCanvas.width=tw;trackCanvas.height=th;}
+ const g=trackCanvas.getContext('2d',{willReadFrequently:true});
+ g.fillStyle='#000';g.fillRect(0,0,tw,th);
+ const zoom=clip.zoom||1;
+ g.save();
+ g.translate(tw/2,th/2);g.scale(zoom,zoom);g.translate(-tw/2,-th/2);
+ paintRaw(g,clip,'clip',srcT,tw,th);
+ g.restore();
+ return{canvas:trackCanvas,tw:tw,th:th,clip:clip};}
+function trackProgressUi(done,totalSteps){
+ trackUI.progress=totalSteps?done/totalSteps:0;
+ const bar=document.querySelector('.trackPanel .trackProgBar i');
+ const lab=document.querySelector('.trackPanel .trackProgLabel');
+ const pct=Math.round(trackUI.progress*100);
+ if(bar)bar.style.width=pct+'%';
+ if(lab)lab.textContent='Scanning the clip… '+pct+'%';}
+/* Back to the item's first frame after a scan: seeking is async,
+   so wait for the exact frame before painting the preview. */
+function restoreTrackPreview(item){
+ playhead=item.start;refresh();syncMedia(playhead,false);
+ seekFrameSources(playhead).then(()=>render(playhead));}
+async function runTracking(item,kind){
+ const ui=trackUI;
+ if(ui.busy)return;
+ const label=trackItemLabel(kind,item);
+ const clipTotal=H.totalDur(project.clips);
+ if(!project.clips.length||item.start>=clipTotal){
+  ui.error='Move this '+label+' so it sits over a video clip first — there is nothing to follow where it is now.';
+  renderProps();return toast(ui.error,'alert');}
+ if(ui.mode==='tap'&&!(ui.point&&ui.point.id===item.id)){
+  ui.error='Tap the target on the preview first, then Track & attach.';
+  renderProps();return toast(ui.error,'cursor');}
+ if(ui.mode!=='tap'&&trackModels[ui.mode].status!=='ready'){
+  ui.error='Download the '+(ui.mode==='face'?'face finder':'person tracker')+
+   ' first — or use Tap object, which needs no download.';
+  renderProps();return toast(ui.error,'download');}
+ pause();ui.busy=true;ui.cancel=false;ui.error='';ui.progress=0;
+ ui.pick=null;renderProps();
+ const times=H.trackSampleTimes(item.start,item.dur);
+ const points=new Array(times.length);
+ let done=0;
+ const stepDone=(t,point)=>{
+  done++;trackProgressUi(done,times.length);
+  playhead=t;render(t);
+  if(point&&point.found)drawTrackMarkerAt(point.x,point.y);};
+ try{
+  if(ui.mode==='tap'){
+   const pt=ui.point;
+   const first=await captureTrackFrame(pt.t);
+   if(!first)throw new Error('no-frame');
+   const fg=first.canvas.getContext('2d',{willReadFrequently:true});
+   const gray0=H.grayFromRgba(
+    fg.getImageData(0,0,first.tw,first.th).data,first.tw,first.th);
+   /* Tapping the middle of a solid object gives a flat patch, so
+      widen the target automatically until it holds some texture. */
+   const mkPatch=()=>{
+    for(const r of[ui.patchR,ui.patchR+8,ui.patchR+16]){
+     const p=H.extractPatch(gray0,first.tw,first.th,
+      pt.x*first.tw,pt.y*first.th,r);
+     if(p)return p;}
+    return null;};
+   const basePatch=mkPatch();
+   if(!basePatch){
+    ui.busy=false;
+    ui.error='That spot is too plain to follow (or too close to the edge). Tap a detailed spot — an eye, logo, pattern or edge — and try again.';
+    renderProps();render(playhead);
+    return toast('Too plain to track — tap a detailed spot','alert');}
+   let pickIdx=0,bestGap=Infinity;
+   times.forEach((t,i)=>{
+    const gap=Math.abs(t-pt.t);
+    if(gap<bestGap){bestGap=gap;pickIdx=i;}});
+   const size=(basePatch.r*2)/first.tw;
+   const passes=[
+    {from:pickIdx,to:times.length-1,dir:1},
+    {from:pickIdx-1,to:0,dir:-1}];
+   for(const pass of passes){
+    if(ui.cancel)break;
+    const tracker=H.createPatchTracker(mkPatch(),{});
+    for(let i=pass.from;pass.dir>0?i<=pass.to:i>=pass.to;i+=pass.dir){
+     if(ui.cancel)break;
+     const t=times[i],frame=await captureTrackFrame(t);
+     let point;
+     if(!frame)point={t:t,x:pt.x,y:pt.y,size:size,found:false,score:0};
+     else{
+      const g=frame.canvas.getContext('2d',{willReadFrequently:true});
+      const gray=H.grayFromRgba(
+       g.getImageData(0,0,frame.tw,frame.th).data,frame.tw,frame.th);
+      const hit=tracker.step(gray,frame.tw,frame.th);
+      point={t:t,x:hit.x/frame.tw,y:hit.y/frame.th,size:size,
+       found:hit.found,score:hit.score};}
+     points[i]=point;stepDone(t,point);
+     if(done%4===0)await new Promise(r=>setTimeout(r,0));}}
+  }else{
+   const model=trackModels[ui.mode].obj;
+   let prev=null;
+   for(let i=0;i<times.length;i++){
+    if(ui.cancel)break;
+    const t=times[i],frame=await captureTrackFrame(t);
+    let anchor=null;
+    if(frame){
+     try{
+      if(ui.mode==='face'){
+       const res=model.detect(frame.canvas);
+       const cands=(res.detections||[]).map(d=>{
+        const b=d.boundingBox;
+        return H.faceAnchor({x:b.originX/frame.tw,
+         y:b.originY/frame.th,w:b.width/frame.tw,
+         h:b.height/frame.th});}).filter(Boolean);
+       anchor=H.pickDetection(cands,prev);
+      }else{
+       const res=model.detect(frame.canvas);
+       const cands=(res.landmarks||[]).map(lm=>
+        H.poseAnchor(lm,ui.anchor)).filter(Boolean);
+       anchor=H.pickDetection(cands,prev);}
+     }catch(e){anchor=null;}}
+    const point=anchor
+     ?{t:t,x:anchor.x,y:anchor.y,size:anchor.size,found:true,score:1}
+     :{t:t,x:prev?prev.x:.5,y:prev?prev.y:.5,
+       size:prev?prev.size:.2,found:false,score:0};
+    if(anchor)prev=anchor;
+    points[i]=point;stepDone(t,point);
+    if(done%3===0)await new Promise(r=>setTimeout(r,0));}}
+ }catch(e){
+  ui.busy=false;
+  ui.error='The scan hit a problem ('+((e&&e.message)||'unknown')+
+   '). Nothing was changed — try again, or use Tap object tracking.';
+  renderProps();render(playhead);
+  return toast('Tracking scan failed — nothing changed','alert');}
+ ui.busy=false;
+ if(ui.cancel){
+  ui.error='Scan cancelled — nothing was changed.';
+  restoreTrackPreview(item);
+  return toast('Scan cancelled','x');}
+ const filled=points.filter(Boolean);
+ const stats=H.trackStats(filled);
+ if(stats.found<3||stats.foundPct<25){
+  ui.error='Could not follow '+(ui.mode==='face'?'a face'
+   :ui.mode==='person'?'a person':'that target')+
+   ' here — seen in only '+stats.foundPct+'% of the scan. '+
+   (ui.mode==='tap'
+    ?'Try a bigger target size, a more detailed spot, or a shorter '+label+'.'
+    :'Try a clearer, closer shot, or Tap object tracking on a detailed spot.')+
+   ' Nothing was changed.';
+  restoreTrackPreview(item);
+  return toast('Tracking lost it — nothing changed','alert');}
+ const size=H.aspectSize(project.aspect,720);
+ const followScale=ui.followScale&&ui.mode!=='tap';
+ const kf=H.trackToKf(filled,{start:item.start,dur:item.dur,
+  placement:ui.placement,offsetX:ui.offsetX,offsetY:ui.offsetY,
+  aspect:size.w/size.h,smooth:ui.smooth,followScale:followScale,
+  baseScale:1});
+ snapshot();
+ item.kf=Object.assign({},item.kf,kf);
+ item.anim='none';
+ item.track={mode:ui.mode,
+  anchor:ui.mode==='person'?ui.anchor:null,
+  placement:ui.placement,points:kf.x.length,
+  foundPct:stats.foundPct,followScale:followScale,at:Date.now()};
+ restoreTrackPreview(item);save();
+ toast('Attached — '+kf.x.length+' diamonds, seen in '+
+  stats.foundPct+'% of the scan. Press play','track');}
+
 /* ---------- Day 9: background panel (clip + overlay) ---------- */
 function refreshBgPanels(){if(project)renderProps();}
 function bgPanelHtml(item,kind){
@@ -2000,6 +2425,7 @@ function renderOverlayProps(){
   '<div class="propHead">'+I('sparkles',15)+'Entrance</div><div class="chiprow">'+
   H.OVERLAY_ANIMS.map(a=>'<button data-ovanim="'+a+'" class="'+((ov.anim||'none')===a?'on':'')+'">'+a.replace('-',' ')+'</button>').join('')+'</div>'+
   kfPanelHtml(ov,'overlay')+
+  trackPanelHtml(ov,'overlay')+
   '<div class="props">'+
   '<div class="grid2"><label>Starts at (s) <input type="range" id="ovStart" min="0" max="'+Math.max(1,total())+'" step="0.1" value="'+ov.start+'"></label>'+
   '<label>Length (s) <input type="range" id="ovDur" min="0.3" max="'+Math.max(1,ov.type==='video'?((ov.duration||ov.dur)-(ov.trimStart||0)):30)+'" step="0.1" value="'+ov.dur+'"></label></div>'+
@@ -2045,6 +2471,7 @@ function renderOverlayProps(){
  const fl=$('#ovFlip');if(fl)fl.onchange=e=>{ov.flip=e.target.checked;render(playhead);save();};
  const ft=$('#ovFit');if(ft)ft.onchange=e=>{ov.fit=e.target.checked?'contain':'cover';render(playhead);save();};
  bindKfPanel(box,ov,'overlay');
+ bindTrackPanel(box,ov,'overlay');
  bindOvLook(box,ov);
  bindBgPanel(box,ov,'overlay');
 }
@@ -2393,6 +2820,7 @@ function renderProps(){
    '<div class="propHead">'+I('sparkles',15)+'Animation</div><div class="chiprow">'+['none','fade','pop','slide','bounce'].map(a=>'<button data-anim="'+a+'" class="'+(tx.anim===a?'on':'')+'">'+a+'</button>').join('')+'</div>'+
    '<label>Duration (s) <input type="range" id="tpDur" min="0.5" max="10" step="0.1" value="'+tx.dur+'"></label>'+
    kfPanelHtml(tx,'text')+
+   trackPanelHtml(tx,'text')+
    '<p class="note">'+I('palette',14)+'<span>Recolour it in the Stickers tab.</span></p>';
  }else{
   $('#textProps').innerHTML=tx?
@@ -2408,7 +2836,8 @@ function renderProps(){
    '<div class="propHead">'+I('sparkles',15)+'Animation</div><div class="chiprow">'+['none','fade','pop','slide','typewriter','bounce'].map(a=>'<button data-anim="'+a+'" class="'+(tx.anim===a?'on':'')+'">'+a+'</button>').join('')+'</div>'+
    '<label class="row"><input type="checkbox" id="tpBg" '+(tx.bg?'checked':'')+' style="min-height:auto"> Background pill</label>'+
    '<label>Duration (s) <input type="range" id="tpDur" min="0.5" max="10" step="0.1" value="'+tx.dur+'"></label>'+
-   kfPanelHtml(tx,'text')
+   kfPanelHtml(tx,'text')+
+   trackPanelHtml(tx,'text')
    :emptyState('type','Add text above, then tap it on the timeline to open the style library.');
  }
  if(tx){
@@ -2432,7 +2861,8 @@ function renderProps(){
   if($('#tpBg'))$('#tpBg').onchange=e=>{tx.bg=e.target.checked;render(playhead);save();};
   $('#tpDur').oninput=e=>{tx.dur=+e.target.value;renderTimeline();save();};
   $$('#textProps [data-anim]').forEach(b=>b.onclick=()=>{tx.anim=b.dataset.anim;renderProps();render(playhead);save();});
-  bindKfPanel($('#textProps'),tx,'text');}
+  bindKfPanel($('#textProps'),tx,'text');
+  bindTrackPanel($('#textProps'),tx,'text');}
  renderStickerColors();
  renderOverlayProps();
  /* audio props */
@@ -4289,6 +4719,9 @@ document.addEventListener('keydown',e=>{
    srt:()=>H.cuesToSrt(captions().cues),vtt:()=>H.cuesToVtt(captions().cues)},
   overlays:{list:overlays,renderProps:renderOverlayProps},
   keyframes:{ui:kfUI,panel:kfPanelHtml},
+  tracking:{ui:trackUI,models:trackModels,panel:trackPanelHtml,
+   run:runTracking,loadModel:loadTrackModel,
+   capture:captureTrackFrame},
  background:{seg:()=>seg,panel:bgPanelHtml,loadSegmenter,segmentItem,bgOf},
   templates:{load:loadTemplate,render:renderTemplates,slots:()=>H.templateSlots(project)},
   audio:{analyseDuck,addSfx,previewSfx,makeSfxBlob,normalizeTarget,polishTarget,fx:audioFx},
