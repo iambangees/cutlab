@@ -514,3 +514,22 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .trackProgBar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#22d3ee,#ff4d8d);transition:width .18s ease}
 .trackPanel .trackRun{background:linear-gradient(135deg,#0891b2,#ff4d8d);box-shadow:0 6px 20px rgba(8,145,178,.35)}
 @media (prefers-reduced-motion:reduce){.trackProgBar i{transition:none}}
+
+/* Day 16: auto-reframe panel */
+.rfPanel{display:flex;flex-direction:column;gap:10px;background:linear-gradient(165deg,#2a1030,#14141f 58%);border:1px solid var(--line);border-radius:16px;padding:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.rfPanel .propHead{margin-top:0;flex-wrap:wrap}
+.rfPanel .chiprow button{display:inline-flex;align-items:center;gap:6px;text-transform:none}
+.rfPanel .chiprow button.on .ic{color:#fff}
+.rfPanel>button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px}
+.rfPanel>button.on{border-color:#ff4d8d;color:#ffd3e4;background:rgba(255,77,141,.12)}
+.rfBadge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#ffb9d2;background:rgba(255,77,141,.13);border:1px solid rgba(255,77,141,.45);padding:2px 8px;border-radius:20px;text-transform:none;white-space:nowrap}
+.rfAspects{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.rfAspect{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 4px 8px;border-radius:12px;min-height:96px;min-width:0}
+.rfAspect b{font-size:13px}
+.rfAspect small{font-size:9.5px;color:var(--muted);line-height:1.3;text-align:center}
+.rfAspect .rfLoss{font-weight:800;color:#ffb9d2}
+.rfAspect.on{border-color:#ff4d8d;background:rgba(255,77,141,.13);box-shadow:0 4px 14px rgba(255,77,141,.3)}
+.rfShape{position:relative;display:block;height:42px;border:2px dashed rgba(255,255,255,.55);border-radius:5px;background:linear-gradient(160deg,rgba(124,92,255,.5),rgba(255,77,141,.35))}
+.rfShape i{position:absolute;left:50%;top:38%;width:11px;height:11px;margin:-5.5px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.3)}
+.rfPanel .rfRun{background:linear-gradient(135deg,#7c5cff,#ff4d8d);box-shadow:0 6px 20px rgba(255,77,141,.35);min-height:46px;font-weight:800}
+@media (prefers-reduced-motion:reduce){.rfPanel .trackProgBar i{transition:none}}

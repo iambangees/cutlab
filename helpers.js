@@ -175,6 +175,15 @@ function subClipPass(c,p0,p1){
  if(pts){var sliced=sliceRamp(pts,p0,p1);
   if(sliced)n.ramp=sliced;
   else{n.ramp=null;n.speed=speedAtP(pts,(p0+p1)/2);}}
+ /* Day 16: reframe keys are clip-local; slice + rebase them with
+    the sub-clip so split/trim never jumps the crop. Extending past
+    an edge holds the end focus (negative t0 / t1 past the pass). */
+ if(c.reframe){
+  var spd=c.speed||1;
+  var t0=p0>=0?localAtPassOffset(c,p0*len):p0*len/spd;
+  var t1=p1<=1?localAtPassOffset(c,p1*len)
+   :passDur(c)+(p1-1)*len/spd;
+  n.reframe=sliceReframe(c.reframe,t0,t1);}
  return n;}
 function splitClip(c,local,newId){
  if(c.boomerang)return null; /* return pass has no sub-clip form */
@@ -379,7 +388,9 @@ var ICONS={
  hardDrive:'<path d="M4 13.5 6.2 5.8A2 2 0 0 1 8.1 4.5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 13.5h4l1.2 2h5.6l1.2-2h4"/><circle cx="17.2" cy="17.2" r=".9"'+F+'/>',
  track:'<path d="M4 8V5.2A1.2 1.2 0 0 1 5.2 4H8M16 4h2.8A1.2 1.2 0 0 1 20 5.2V8M20 16v2.8a1.2 1.2 0 0 1-1.2 1.2H16M8 20H5.2A1.2 1.2 0 0 1 4 18.8V16"/><circle cx="12" cy="12" r="3.4"/><path d="M12 5.5v3M12 15.5v3M5.5 12h3M15.5 12h3"/>',
  face:'<circle cx="12" cy="12" r="8.6"/><path d="M8.8 10.2h.01M15.2 10.2h.01" stroke-width="2.7"/><path d="M8.6 14.6a4.6 4.6 0 0 0 6.8 0"/>',
- anchor:'<circle cx="12" cy="5.2" r="2.4"/><path d="M12 7.6V20M5 12.5H3.2a9 9 0 0 0 17.6 0H19M8.6 10.4H15.4"/>'
+ anchor:'<circle cx="12" cy="5.2" r="2.4"/><path d="M12 7.6V20M5 12.5H3.2a9 9 0 0 0 17.6 0H19M8.6 10.4H15.4"/>',
+ reframe:'<path d="M8.5 3.5h7v17h-7z" stroke-dasharray="3 2.6"/><circle cx="12" cy="9" r="2.3"/><path d="M8.6 16.4a3.7 3.7 0 0 1 6.8 0"/><path d="M3.5 7.5h3M3.5 16.5h3M17.5 7.5h3M17.5 16.5h3"/>',
+ focus:'<path d="M4 8V5.2A1.2 1.2 0 0 1 5.2 4H8M16 4h2.8A1.2 1.2 0 0 1 20 5.2V8M20 16v2.8a1.2 1.2 0 0 1-1.2 1.2H16M8 20H5.2A1.2 1.2 0 0 1 4 18.8V16"/><circle cx="12" cy="12" r="2.2"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -2835,6 +2846,186 @@ function trackSampleTimes(start,dur){
   Math.round((start+dur*i/(n-1))*1000)/1000);
  return out;}
 
+/* ================= AUTO-REFRAME (Day 16) =================
+   One video, every aspect: the crop window follows a focus point
+   instead of sitting dead centre and cutting heads off.
+   clip.reframe = {mode:'fill'|'blur'|'bars', x, y, zoom,
+     keys:[{t,x,y}] (clip-local seconds), engine, foundPct, aspect}
+   x/y are SOURCE-frame fractions (0..1), so the same keys work in
+   9:16, 16:9, 1:1 and 4:5 — the crop just tightens differently.
+   fill  = crop to fill, focus kept as central as coverage allows
+   blur  = whole frame fitted over a blurred cover of itself
+   bars  = whole frame fitted on black (nothing cropped, ever)
+   No reframe object = the classic centre crop, unchanged. */
+var REFRAME_ASPECTS=[
+ {id:'9:16',name:'9:16',use:'TikTok · Reels · Shorts',icon:'phone'},
+ {id:'16:9',name:'16:9',use:'YouTube · TV',icon:'monitor'},
+ {id:'1:1',name:'1:1',use:'Square feed',icon:'aspect'},
+ {id:'4:5',name:'4:5',use:'Feed portrait',icon:'image'}];
+var REFRAME_MODES=[
+ {id:'fill',name:'Fill crop',icon:'crop',
+  note:'Crop to fill the frame and follow the subject — no bars, some edges go.'},
+ {id:'blur',name:'Blur fill',icon:'gradient',
+  note:'Whole frame, nothing cropped, blurred copy fills the gaps.'},
+ {id:'bars',name:'Fit + bars',icon:'aspect',
+  note:'Whole frame on black bars. Honest, but smaller on screen.'}];
+var REFRAME_ENGINES=[
+ {id:'smart',name:'Smart focus',icon:'wand',
+  note:'No download. Follows the busiest, most-moving part of the frame. Great for products and action; it does not know what a face is.'},
+ {id:'face',name:'Face',icon:'face',
+  note:'Best for talking head. Finds a face and keeps it framed with headroom.'},
+ {id:'person',name:'Person',icon:'person',
+  note:'Follows the whole person — dance, sport, walking shots.'}];
+function reframeMode(id){for(var i=0;i<REFRAME_MODES.length;i++)
+ if(REFRAME_MODES[i].id===id)return REFRAME_MODES[i];
+ return REFRAME_MODES[0];}
+function reframeEngine(id){for(var i=0;i<REFRAME_ENGINES.length;i++)
+ if(REFRAME_ENGINES[i].id===id)return REFRAME_ENGINES[i];
+ return REFRAME_ENGINES[0];}
+function aspectRatio(aspect){
+ var p=String(aspect||'9:16').split(':');
+ var rw=+p[0],rh=+p[1];
+ return(rw>0&&rh>0)?rw/rh:9/16;}
+/* Fraction of the source a fill-crop to this aspect throws away. */
+function cropLoss(sw,sh,aspect){
+ if(!(sw>0)||!(sh>0))return 0;
+ var src=sw/sh,dst=aspectRatio(aspect);
+ return clamp(1-Math.min(src,dst)/Math.max(src,dst),0,0.95);}
+function normalizeReframe(rf){
+ if(!rf||typeof rf!=='object')return null;
+ var mode=reframeMode(rf.mode).id;
+ var keys=[];
+ if(Array.isArray(rf.keys)){
+  keys=rf.keys.filter(function(k){return k&&isFinite(k.t)&&
+   isFinite(k.x)&&isFinite(k.y);})
+   .map(function(k){return{t:Math.max(0,Math.round(k.t*1000)/1000),
+    x:clamp(k.x,0,1),y:clamp(k.y,0,1)};})
+   .sort(function(a,b){return a.t-b.t;});
+  var dedup=[];
+  keys.forEach(function(k){
+   if(dedup.length&&Math.abs(dedup[dedup.length-1].t-k.t)<0.01)
+    dedup[dedup.length-1]=k;
+   else dedup.push(k);});
+  keys=dedup.slice(0,240);}
+ return{mode:mode,
+  x:clamp(isFinite(rf.x)?rf.x:.5,0,1),
+  y:clamp(isFinite(rf.y)?rf.y:.5,0,1),
+  zoom:clamp(isFinite(rf.zoom)?rf.zoom:1,1,2.5),
+  keys:keys,
+  engine:rf.engine?reframeEngine(rf.engine).id:null,
+  foundPct:rf.foundPct==null?null:clamp(Math.round(rf.foundPct),0,100),
+  aspect:rf.aspect||null,at:rf.at||0};}
+/* Focus at clip-local time t: smoothstep between keys so the crop
+   glides and settles instead of sliding at constant speed. */
+function reframeAt(rf,local){
+ var n=normalizeReframe(rf);
+ if(!n)return{x:.5,y:.5,zoom:1,mode:'fill'};
+ if(!n.keys.length)return{x:n.x,y:n.y,zoom:n.zoom,mode:n.mode};
+ var t=Math.max(0,local||0),keys=n.keys;
+ if(t<=keys[0].t)return{x:keys[0].x,y:keys[0].y,
+  zoom:n.zoom,mode:n.mode};
+ var last=keys[keys.length-1];
+ if(t>=last.t)return{x:last.x,y:last.y,zoom:n.zoom,mode:n.mode};
+ for(var i=0;i<keys.length-1;i++){
+  var a=keys[i],b=keys[i+1];
+  if(t>=a.t&&t<=b.t){
+   var f=b.t>a.t?(t-a.t)/(b.t-a.t):0;
+   f=f*f*(3-2*f);
+   return{x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,
+    zoom:n.zoom,mode:n.mode};}}
+ return{x:last.x,y:last.y,zoom:n.zoom,mode:n.mode};}
+/* Destination rect for drawing the whole source into dw x dh.
+   Fill: cover scale, focus pulled to centre but clamped so the
+   frame always stays covered (no gaps at the edges).
+   Blur/bars: fit scale (whole source visible), focus only matters
+   once zoom pushes past the frame. visible = fraction of the
+   source actually on screen. */
+function reframeRect(sw,sh,dw,dh,state){
+ state=state||{};
+ var mode=state.mode||'fill';
+ var zoom=clamp(state.zoom||1,1,2.5);
+ var fx=clamp(state.x==null?.5:state.x,0,1);
+ var fy=clamp(state.y==null?.5:state.y,0,1);
+ var scale=(mode==='fill'?Math.max(dw/sw,dh/sh)
+  :Math.min(dw/sw,dh/sh))*zoom;
+ var w=sw*scale,h=sh*scale;
+ function place(dest,size,focus){
+  if(size<=dest)return(dest-size)/2;
+  return clamp(dest/2-focus*size,dest-size,0);}
+ var visW=Math.min(1,dw/w),visH=Math.min(1,dh/h);
+ return{x:place(dw,w,fx),y:place(dh,h,fy),w:w,h:h,scale:scale,
+  visible:Math.round(visW*visH*1000)/1000};}
+/* Smart focus: where is the action? Edge energy + frame-to-frame
+   motion, squared so one strong subject beats a busy background,
+   centroid of the result. Flat frame -> found:false, centre.
+   gray/prev are Uint8 grey frames (grayFromRgba). */
+function saliencyFocus(gray,w,h,prev){
+ if(!gray||w<8||h<8||gray.length<w*h)
+  return{x:.5,y:.5,score:0,found:false};
+ var sx=0,sy=0,sw2=0,energy=0,count=0;
+ for(var y=1;y<h-1;y++){
+  for(var x=1;x<w-1;x++){
+   var i=y*w+x;
+   var gx=Math.abs(gray[i+1]-gray[i-1]);
+   var gy=Math.abs(gray[i+w]-gray[i-w]);
+   var e=(gx+gy)/510;
+   if(prev&&prev.length===gray.length)
+    e+=Math.abs(gray[i]-prev[i])/255*1.6;
+   energy+=e;count++;
+   var weight=e*e;
+   sx+=x*weight;sy+=y*weight;sw2+=weight;}}
+ var score=count?energy/count:0;
+ if(sw2<=1e-9||score<0.004)
+  return{x:.5,y:.5,score:Math.round(score*10000)/10000,found:false};
+ return{x:clamp(sx/sw2/(w-1),0,1),y:clamp(sy/sw2/(h-1),0,1),
+  score:Math.round(score*10000)/10000,found:true};}
+/* Scan points -> crop keys: gaps filled, smoothed, headroom lifted,
+   then a deadzone so a still subject writes a still crop (no
+   jitter keys), capped, ends pinned to the clip bounds. */
+function reframeKeysFromPoints(points,opts){
+ opts=opts||{};
+ var dur=Math.max(0.1,opts.dur||1);
+ var pts=smoothTrack(points||[],opts.smooth==null?.55:opts.smooth)
+  .filter(function(p){return isFinite(p.t)&&isFinite(p.x)&&
+   isFinite(p.y);});
+ if(!pts.length)return[];
+ var headroom=clamp(opts.headroom||0,0,.25);
+ var dead=opts.deadzone==null?.018:opts.deadzone;
+ var keys=[],lastKey=null;
+ pts.forEach(function(p,i){
+  var k={t:clamp(Math.round(p.t*1000)/1000,0,dur),
+   x:clamp(p.x,0,1),y:clamp(p.y-headroom,0,1)};
+  var moved=!lastKey||Math.hypot(k.x-lastKey.x,k.y-lastKey.y)>=dead;
+  var stale=lastKey&&(k.t-lastKey.t)>=1.5;
+  if(i===0||i===pts.length-1||moved||stale){
+   keys.push(k);lastKey=k;}});
+ var maxKeys=Math.max(2,opts.maxKeys||90);
+ if(keys.length>maxKeys){
+  var sampled=decimateTrack(keys.map(function(k){
+   return{t:k.t,x:k.x,y:k.y,found:true};}),maxKeys);
+  keys=sampled.map(function(p){return{t:p.t,x:p.x,y:p.y};});}
+ if(keys[0].t>0)keys.unshift({t:0,x:keys[0].x,y:keys[0].y});
+ var tail=keys[keys.length-1];
+ if(tail.t<dur)keys.push({t:Math.round(dur*1000)/1000,
+  x:tail.x,y:tail.y});
+ return keys;}
+/* Keys for a sub-range [t0,t1] of the clip, rebased to 0, with the
+   boundary focus sampled so a split never jumps the crop. */
+function sliceReframe(rf,t0,t1){
+ var n=normalizeReframe(rf);
+ if(!n)return null;
+ if(!n.keys.length)return n;
+ var dur=Math.max(0.01,t1-t0);
+ var keys=[{t:0,x:reframeAt(n,t0).x,y:reframeAt(n,t0).y}];
+ n.keys.forEach(function(k){
+  if(k.t>t0+0.005&&k.t<t1-0.005)
+   keys.push({t:Math.round((k.t-t0)*1000)/1000,x:k.x,y:k.y});});
+ var end=reframeAt(n,t1);
+ keys.push({t:Math.round(dur*1000)/1000,x:end.x,y:end.y});
+ n.keys=keys;
+ n.x=keys[0].x;n.y=keys[0].y;
+ return n;}
+
 
 return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clipAt,sourceTime:sourceTime,splitClip:splitClip,trimClip:trimClip,filterString:filterString,PRESETS:PRESETS,TRANSITIONS:TRANSITIONS,CLIP_EFFECTS:CLIP_EFFECTS,transitionMix:transitionMix,textAnim:textAnim,aspectSize:aspectSize,coverRect:coverRect,fadeGain:fadeGain,snapTime:snapTime,uid:uid,
  SPEED_MIN:SPEED_MIN,SPEED_MAX:SPEED_MAX,RAMP_PRESETS:RAMP_PRESETS,
@@ -2934,5 +3125,13 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  smoothTrack:smoothTrack,decimateTrack:decimateTrack,
  trackStats:trackStats,trackToKf:trackToKf,
  normalizeTrackMeta:normalizeTrackMeta,
- trackSampleTimes:trackSampleTimes};
+ trackSampleTimes:trackSampleTimes,
+ REFRAME_ASPECTS:REFRAME_ASPECTS,REFRAME_MODES:REFRAME_MODES,
+ REFRAME_ENGINES:REFRAME_ENGINES,reframeMode:reframeMode,
+ reframeEngine:reframeEngine,aspectRatio:aspectRatio,
+ cropLoss:cropLoss,normalizeReframe:normalizeReframe,
+ reframeAt:reframeAt,reframeRect:reframeRect,
+ saliencyFocus:saliencyFocus,
+ reframeKeysFromPoints:reframeKeysFromPoints,
+ sliceReframe:sliceReframe};
 });
