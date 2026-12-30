@@ -1461,6 +1461,188 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.setViewport({width:1280,height:900});await sleep(300);
 
 
+ // Day 16: auto-reframe (wide clip -> 9:16 crop follows the subject;
+ // smart focus needs no download, face/person consent-gated)
+ const rfMp4=path.join(os.tmpdir(),'cutlab-reframe.mp4');
+ execSync('ffmpeg -y -f lavfi -i color=c=0x14213d:s=640x360:r=30:d=3 '+
+  '-f lavfi -i color=c=white:s=70x70:r=30:d=3 '+
+  '-f lavfi -i color=c=0x14213d:s=34x34:r=30:d=3 '+
+  '-filter_complex "[0][1]overlay=x=\'40+160*t\':y=145[a];'+
+  '[a][2]overlay=x=\'58+160*t\':y=163" '+
+  '-c:v libx264 -pix_fmt yuv420p -an -shortest '+rfMp4,
+  {stdio:'pipe'});
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  const p=window.__cutlab.project;
+  p.clips=[];p.texts=[];p.overlays=[];p.audios=[];p.captions=null;});
+ await page.click('#tabs button[data-tab="media"]');await sleep(250);
+ const rfInput=await page.$('#mediaInput');
+ await rfInput.uploadFile(rfMp4);
+ await page.waitForFunction(()=>window.__cutlab.project.clips.length===1&&
+  window.__cutlab.project.clips[0].duration>2.9,{timeout:15000});
+ log('wide clip imported for reframe',true);
+ await page.click('#tabs button[data-tab="clip"]');await sleep(300);
+ log('reframe panel: 4 aspects + 3 modes + 3 engines',
+  await page.$$eval('#clipProps .rfPanel [data-rfaspect]',
+   n=>n.length)===4&&
+  await page.$$eval('#clipProps .rfPanel [data-rfmode]',
+   n=>n.length)===3&&
+  await page.$$eval('#clipProps .rfPanel [data-rfengine]',
+   n=>n.length)===3);
+ log('crop honesty: 640x360 into 9:16 shows crop -68%',
+  await page.$eval('#clipProps .rfPanel',
+   e=>/crop −68%/.test(e.textContent)&&
+    /keeps about 32%/.test(e.textContent)));
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfengine="face"]').click());await sleep(250);
+ log('face engine consent-gated, nothing auto-downloads',
+  await page.$eval('#clipProps .rfPanel',
+   e=>/230 KB/.test(e.textContent)&&
+    !!e.querySelector('[data-rfload]'))&&
+  await page.evaluate(()=>window.__cutlab.tracking.models.face
+   .status)==='idle');
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfengine="smart"]').click());await sleep(250);
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfrun]').click());
+ await page.waitForFunction(()=>{
+  const c=window.__cutlab.project.clips[0];
+  return c.reframe&&c.reframe.keys&&c.reframe.keys.length>=5;},
+  {timeout:40000,polling:300});
+ const rfState=await page.evaluate(()=>{
+  const c=window.__cutlab.project.clips[0],H=window.__cutlab.helpers;
+  return{engine:c.reframe.engine,foundPct:c.reframe.foundPct,
+   keys:c.reframe.keys.length,
+   x0:H.reframeAt(c.reframe,0).x,x1:H.reframeAt(c.reframe,3).x,
+   aspect:window.__cutlab.project.aspect};});
+ log('smart focus followed the subject (x left -> right)',
+  rfState.engine==='smart'&&rfState.foundPct>=80&&
+  rfState.x0<.35&&rfState.x1>.65&&rfState.aspect==='9:16',
+  JSON.stringify(rfState));
+ /* pixel proof: at t=1.5 the white subject sits centre-frame */
+ const rfPx=await page.evaluate(async()=>{
+  const c=window.__cutlab.project.clips[0];
+  await window.__cutlab.reframe.capture(c,1.5);
+  window.__cutlab.setPlayhead(1.5);
+  const cv=document.getElementById('preview'),
+   x=cv.getContext('2d');
+  const d=x.getImageData(Math.floor(cv.width*.4),
+   Math.floor(cv.height*.4),Math.floor(cv.width*.2),
+   Math.floor(cv.height*.2)).data;
+  let bright=0;
+  for(let i=0;i<d.length;i+=4)
+   if(d[i]+d[i+1]+d[i+2]>600)bright++;
+  return{bright:bright,w:cv.width,h:cv.height};});
+ log('subject is centre-frame in the 9:16 crop (pixels)',
+  rfPx.bright>200&&rfPx.h>rfPx.w,JSON.stringify(rfPx));
+ const emojiRf=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.querySelector(
+   '#clipProps .rfPanel').textContent);});
+ log('no emoji in reframe panel (DOM scan)',!emojiRf);
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(1.5);
+  const tb=document.getElementById('tabBody');
+  const panel=document.querySelector('#clipProps .rfPanel');
+  tb.scrollTop+=panel.getBoundingClientRect().top-
+   tb.getBoundingClientRect().top-8;window.scrollTo(0,0);});
+ await sleep(400);
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-reframe.png')});
+ /* aspect variant preview: same keys, 16:9 canvas */
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfaspect="16:9"]').click());await sleep(350);
+ log('aspect variant switches preview to 16:9, keys kept',
+  await page.evaluate(()=>{
+   const cv=document.getElementById('preview');
+   const c=window.__cutlab.project.clips[0];
+   return window.__cutlab.project.aspect==='16:9'&&
+    cv.width>cv.height&&c.reframe.keys.length>=5;}));
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfaspect="9:16"]').click());await sleep(350);
+ /* blur fill: whole frame, gaps are blurred picture not black */
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfmode="blur"]').click());await sleep(300);
+ const blurPx=await page.evaluate(async()=>{
+  const c=window.__cutlab.project.clips[0];
+  await window.__cutlab.reframe.capture(c,1.5);
+  window.__cutlab.setPlayhead(1.5);
+  const cv=document.getElementById('preview'),
+   x=cv.getContext('2d');
+  const top=x.getImageData(Math.floor(cv.width/2),4,1,1).data;
+  const band=x.getImageData(Math.floor(cv.width*.4),
+   Math.floor(cv.height*.45),Math.floor(cv.width*.2),
+   Math.floor(cv.height*.1)).data;
+  let bright=0;
+  for(let i=0;i<band.length;i+=4)
+   if(band[i]+band[i+1]+band[i+2]>600)bright++;
+  return{top:[top[0],top[1],top[2]],bright:bright,
+   mode:c.reframe.mode};});
+ log('blur fill: gaps are blurred picture, subject visible',
+  blurPx.mode==='blur'&&blurPx.top[2]>30&&blurPx.bright>50,
+  JSON.stringify(blurPx));
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfmode="fill"]').click());await sleep(250);
+ /* manual override: tap subject writes a key at the playhead */
+ await page.evaluate(()=>{window.__cutlab.setPlayhead(1.5);
+  document.querySelector('#clipProps [data-rfpick]').click();});
+ await sleep(200);
+ const rfTap=await page.evaluate(()=>{
+  const cv=document.getElementById('preview'),
+   r=cv.getBoundingClientRect();
+  cv.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,
+   clientX:r.left+r.width*.5,clientY:r.top+r.height*.5,
+   pointerId:9}));
+  const c=window.__cutlab.project.clips[0];
+  const near=c.reframe.keys.find(k=>Math.abs(k.t-1.5)<.16);
+  return near?{t:near.t,x:near.x,y:near.y}:null;});
+ log('tap on preview writes a manual crop key',
+  !!rfTap&&rfTap.x>.35&&rfTap.x<.65,JSON.stringify(rfTap));
+ /* undo/redo + clear */
+ await page.evaluate(()=>document.getElementById('undoBtn').click());
+ await sleep(350);
+ log('undo removes the manual key tap',
+  await page.evaluate(()=>{
+   const c=window.__cutlab.project.clips[0];
+   return !!c.reframe&&c.reframe.keys.length>=5;}));
+ await page.evaluate(()=>document.getElementById('redoBtn').click());
+ await sleep(350);
+ /* real export with the moving crop */
+ await page.evaluate(()=>{window.scrollTo(0,0);
+  document.getElementById('exportBtn').click();});
+ await sleep(700);
+ await page.evaluate(()=>{document.querySelector(
+   '#expPresets [data-preset="whatsapp"]').click();
+  document.querySelector('#expEngine [data-engine="realtime"]')
+   .click();});
+ await sleep(400);
+ await page.evaluate(()=>document.getElementById('startExport')
+  .scrollIntoView());
+ await page.evaluate(()=>document.getElementById('startExport').click());
+ await page.waitForFunction(()=>
+  document.querySelector('#expOut a[download]'),{timeout:45000});
+ log('export with auto-reframe crop still green',true);
+ await page.evaluate(()=>document.querySelector('#modalClose')
+  .click());await sleep(300);
+ await page.evaluate(()=>document.querySelector(
+  '#clipProps [data-rfclear]').click());await sleep(300);
+ log('clear reframe returns to centre crop',
+  await page.evaluate(()=>
+   !window.__cutlab.project.clips[0].reframe));
+ /* mobile: panel fits 360px */
+ await page.setViewport({width:360,height:740});await sleep(400);
+ await page.evaluate(()=>{document.querySelector(
+   '#tabs button[data-tab="clip"]').click();
+  document.querySelector('#clipProps .rfPanel')
+   .scrollIntoView({block:'start'});});
+ await sleep(450);
+ const overflowRf=await page.evaluate(()=>
+  document.documentElement.scrollWidth>
+  document.documentElement.clientWidth+1);
+ log('no overflow 360px with reframe panel',!overflowRf);
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-reframe-mobile.png')});
+ await page.setViewport({width:1280,height:900});await sleep(300);
+
+
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

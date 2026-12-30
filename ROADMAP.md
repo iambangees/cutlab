@@ -322,6 +322,29 @@ redirects; then TTS voiceover (Kokoro from PocketMind), screen recording,
 multicam-lite, collaboration links, stock library (Pexels API needs key —
 owner decision), AI B-roll (server — out).
 
+- **Day 16 — Auto-reframe.** Face/person-aware crop 9:16/16:9/1:1/4:5,
+  manual override, preview variants.
+  ✅ **Done 2026-12-30.** Clip tab Auto-reframe panel: aspect variant cards
+  with per-clip crop-loss honesty (16:9 into 9:16 keeps ~32%), three fit
+  modes (Fill crop following the subject / Blur fill whole-frame over a
+  blurred copy / Fit + bars), three follow engines — Smart focus
+  (zero-download saliency+motion centroid, honest that it does not know
+  faces), Face and Person reusing the Day 15 MediaPipe models behind the
+  same consent download, headroom slider for face/person. Scan this clip
+  or all clips with progress + cancel; crop path stored as source-frame
+  keys so one scan serves every aspect, smoothstep glide, deadzone so a
+  still subject writes a still crop, split/trim slice keys with sampled
+  boundaries. Manual override: focus X/Y + extra zoom sliders and
+  tap-subject-on-preview writing a crop key at the playhead. Subject lost
+  most of the scan = plain failure, nothing changed. Sample Mint outro
+  demos a gliding crop. Verified: 403/403 unit + 253/253 browser (wide
+  synthetic subject followed x .13→.85, seen 97%, subject centre-frame
+  pixel-checked in 9:16, aspect variant switch keeps keys, blur-fill gaps
+  are blurred picture, tap writes a key, undo/clear, no-emoji panel scan,
+  360px no overflow, real export with moving crop green). Face/person
+  model downloads not run in sandbox (no CDN) — same live proof as
+  Days 5/9/15.
+
 ## 5. Quality bar checklist (every sprint)
 
 - [ ] Custom SVG icons only, zero emoji UI (DOM-scan test stays green)
@@ -338,3 +361,23 @@ CapCut features, Descript text-editing, VEED/Kapwing/Clipchamp/Canva comparisons
 tools, OpenShot/Shotcut/LosslessCut, WebCodecs support + Mediabunny (MPL-2.0, sizes),
 ffmpeg.wasm limits (~30MB, 2GB, COOP/COEP), Whisper/Transformers.js model sizes,
 MediaPipe selfie segmenter (~244KB), beat-detection algorithms, Konva/Fabric/wavesurfer/Remotion licences.
+
+## Public-Ready Phase (January 2027, owner locked 2026-12-29)
+Daily sprint continues ~13:01. Goal: public-ready flagship, ease + reliability + shareability.
+
+- [x] Day 16 — Auto-reframe: face/person-aware crop 9:16/16:9/1:1/4:5, manual override, preview variants. ✅ 2026-12-30 (detail above).
+- [ ] Day 17 — Onboarding/first-edit: 60-second first video path, sample-to-own-media, empty states.
+- [ ] Day 18 — Templates depth: more starter templates, categories, preview, brand kit.
+- [ ] Day 19 — Export reliability: device/codec matrix, fallback clarity, file-size honesty, cancel/resume.
+- [ ] Day 20 — Performance weak phones: proxy tuning, memory budget, long timeline stress.
+- [ ] Day 21 — Captions depth: styles, translation-ready SRT, Pidgin/Hausa caption editing aids (honest limits).
+- [ ] Day 22 — TTS voiceover: on-device Kokoro consent download, instant robotic preview, script-to-timeline.
+- [ ] Day 23 — Screen recording + webcam record: capture into timeline, permissions honesty.
+- [ ] Day 24 — Audio depth: noise cleanup, music library generated loops, loudness targets.
+- [ ] Day 25 — Text/design depth: font library, lower-thirds, logo/watermark own-brand.
+- [ ] Day 26 — Project safety: backup/import proof, version history, storage manager.
+- [ ] Day 27 — Accessibility/mobile UX: tap targets, keyboard, reduced motion, 360px audit.
+- [ ] Day 28 — Landing/share: share project card, export share sheet, hub/landing copy, SEO/social meta.
+- [ ] Day 29 — PWA install/offline: install prompt, offline editor verify, update flow.
+- [ ] Day 30 — Public launch pack: screenshots, promo video assets, help/FAQ in-app.
+- [ ] Day 31 — Final hardening audit: regression suite, performance budget, launch checklist.

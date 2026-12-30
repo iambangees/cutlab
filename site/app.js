@@ -65,6 +65,10 @@ function wavBlob(buf){const nCh=buf.numberOfChannels,len=buf.length*2*nCh+44,ab=
 async function loadSample(){
  snapshot();project=blankProject('Sample — Lagos vibes');
  project.clips=[sampleClip(265,'Purple intro',3),sampleClip(18,'Sunset',3),sampleClip(160,'Mint outro',3)];
+ /* Day 16 demo: Mint outro crop glides across the frame */
+ project.clips[2].reframe={mode:'fill',x:.3,y:.5,zoom:1.15,
+  keys:[{t:0,x:.3,y:.5},{t:1.5,x:.5,y:.45},{t:3,x:.7,y:.5}],
+  engine:null,foundPct:null,aspect:'9:16'};
  project.clips[1].preset='vivid';
  /* Day 12 demo: Sunset clip carries a Golden Hour grade */
  project.clips[1].grade=Object.assign(H.defaultGrade(),
@@ -299,13 +303,29 @@ async function segmentFrameItems(t){
 /* Paint an item's raw frame covering w x h on context g.
    kind 'clip': full-frame cover. kind 'overlay': cover/contain per fit,
    centred, with the sample label. Returns false when media is missing. */
-function paintRaw(g,item,kind,srcT,w,h){
+function paintRaw(g,item,kind,srcT,w,h,local){
+ /* Day 16: main clips may carry a reframe (crop follows a focus
+    point, blur-fill, or fit+bars). local = clip-local seconds. */
+ const rf=kind==='clip'?H.normalizeReframe(item.reframe):null;
+ const rfState=rf?H.reframeAt(rf,local==null?0:local):null;
  if(item.type==='sample'){
   if(kind==='overlay'){
    g.save();g.scale(w/405,h/720);drawSample(item,srcT,405,720,true,g);g.restore();
    g.fillStyle='rgba(255,255,255,.95)';g.textAlign='center';g.textBaseline='middle';
    g.font='800 '+Math.max(11,w*.11)+'px system-ui';
    g.fillText(item.name||'Overlay',w/2,h/2);
+  }else if(rf){
+   /* sample graphics pretend to be a 16:9 source */
+   const r=H.reframeRect(1280,720,w,h,rfState);
+   if(rfState.mode==='bars'){g.fillStyle='#000';g.fillRect(0,0,w,h);}
+   if(rfState.mode==='blur'){
+    g.save();g.filter='blur('+Math.max(6,w*.035)+'px) saturate(1.2)';
+    const cr=H.coverRect(1280,720,w,h,1.18);
+    g.translate(cr.x,cr.y);g.scale(cr.w/1280,cr.h/720);
+    drawSample(item,srcT,1280,720,true,g);g.restore();}
+   g.save();g.beginPath();g.rect(0,0,w,h);g.clip();
+   g.translate(r.x,r.y);g.scale(r.w/1280,r.h/720);
+   drawSample(item,srcT,1280,720,false,g);g.restore();
   }else drawSample(item,srcT,w,h,false,g);
   return true;}
  const m=mediaEls[item.id];
@@ -315,6 +335,14 @@ function paintRaw(g,item,kind,srcT,w,h){
    const sc=Math.min(w/sw,h/sh);
    g.fillStyle='#14142a';g.fillRect(0,0,w,h);
    g.drawImage(m.el,(w-sw*sc)/2,(h-sh*sc)/2,sw*sc,sh*sc);
+  }else if(rf){
+   if(rfState.mode==='bars'){g.fillStyle='#000';g.fillRect(0,0,w,h);}
+   if(rfState.mode==='blur'){
+    g.save();g.filter='blur('+Math.max(6,w*.035)+'px) saturate(1.2)';
+    const cr=H.coverRect(sw,sh,w,h,1.18);
+    g.drawImage(m.el,cr.x,cr.y,cr.w,cr.h);g.restore();}
+   const r=H.reframeRect(sw,sh,w,h,rfState);
+   g.drawImage(m.el,r.x,r.y,r.w,r.h);
   }else{const r=H.coverRect(sw,sh,w,h,1);g.drawImage(m.el,r.x,r.y,r.w,r.h);}
   return true;}
  g.fillStyle='#181828';g.fillRect(0,0,w,h);
@@ -323,7 +351,7 @@ function paintRaw(g,item,kind,srcT,w,h){
  g.fillText(item.name||'clip',w/2,h/2);
  return false;}
 const cutCache={};
-function cutoutCanvas(item,kind,srcT,w,h){
+function cutoutCanvas(item,kind,srcT,w,h,local){
  /* Cap keying resolution: 720px wide is plenty for a soft edge and
     keeps phones realtime; the result is scaled up smoothly. */
  const scale=Math.min(1,720/Math.max(1,w));
@@ -334,7 +362,7 @@ function cutoutCanvas(item,kind,srcT,w,h){
   slot.canvas.width=pw;slot.canvas.height=ph;}
  const g=slot.canvas.getContext('2d',{willReadFrequently:true});
  g.clearRect(0,0,pw,ph);
- paintGraded(g,item,kind,srcT,pw,ph); /* Day 12: grade before keying */
+ paintGraded(g,item,kind,srcT,pw,ph,local); /* Day 12: grade before keying */
  const bg=bgOf(item);
  try{
   const img=g.getImageData(0,0,pw,ph);
@@ -347,7 +375,7 @@ function cutoutCanvas(item,kind,srcT,w,h){
  }catch(e){/* tainted/odd frame: show raw rather than crash */}
  return slot.canvas;}
 /* Replacement backdrop inside rect (x,y,w,h); caller clips if needed. */
-function paintBgReplace(item,kind,srcT,x,y,w,h){
+function paintBgReplace(item,kind,srcT,x,y,w,h,local){
  const bg=bgOf(item);
  if(bg.replace==='transparent')return;
  if(bg.replace==='color'){ctx.fillStyle=bg.color;ctx.fillRect(x,y,w,h);return;}
@@ -362,7 +390,7 @@ function paintBgReplace(item,kind,srcT,x,y,w,h){
  const pad=bg.blur*(w/405)*1.6;
  ctx.translate(x-pad,y-pad);
  ctx.scale((w+pad*2)/w,(h+pad*2)/h);
- paintRaw(ctx,item,kind,srcT,w,h);
+ paintRaw(ctx,item,kind,srcT,w,h,local);
  ctx.restore();}
 
 /* ---------- Day 12: colour grade ----------
@@ -462,15 +490,15 @@ function uploadLutAtlas(baked){
  st.lutRef=baked;}
 /* Paint item's frame with its grade into g covering w x h.
    Returns true when a grade was applied. */
-function paintGraded(g,item,kind,srcT,w,h){
+function paintGraded(g,item,kind,srcT,w,h,local){
  const baked=bakedFor(item);
- if(!baked){paintRaw(g,item,kind,srcT,w,h);return false;}
+ if(!baked){paintRaw(g,item,kind,srcT,w,h,local);return false;}
  const st=initGl();
  if(st){
   if(gradeSrc.width!==w||gradeSrc.height!==h){
    gradeSrc.width=w;gradeSrc.height=h;}
   const sg=gradeSrc.getContext('2d');
-  sg.clearRect(0,0,w,h);paintRaw(sg,item,kind,srcT,w,h);
+  sg.clearRect(0,0,w,h);paintRaw(sg,item,kind,srcT,w,h,local);
   const gl=st.gl;
   if(st.cv.width!==w||st.cv.height!==h){st.cv.width=w;st.cv.height=h;}
   gl.viewport(0,0,w,h);gl.useProgram(st.prog);
@@ -490,7 +518,7 @@ function paintGraded(g,item,kind,srcT,w,h){
  if(gradeCpu.width!==pw||gradeCpu.height!==ph){
   gradeCpu.width=pw;gradeCpu.height=ph;}
  const cg=gradeCpu.getContext('2d',{willReadFrequently:true});
- cg.clearRect(0,0,pw,ph);paintRaw(cg,item,kind,srcT,pw,ph);
+ cg.clearRect(0,0,pw,ph);paintRaw(cg,item,kind,srcT,pw,ph,local);
  try{const img=cg.getImageData(0,0,pw,ph);
   H.applyLutToPixels(img.data,baked);cg.putImageData(img,0,0);}catch(e){}
  g.drawImage(gradeCpu,0,0,w,h);
@@ -910,12 +938,12 @@ function drawClip(c,local,w,h,alpha,extraScale,dx,opts){
  ctx.translate(w/2+ox,h/2+oy);ctx.scale(zoom,zoom);ctx.translate(-w/2,-h/2);
  if(bgActive(c)){
   ctx.filter='none';
-  paintBgReplace(c,'clip',H.sourceTime(c,local),0,0,w,h);
+  paintBgReplace(c,'clip',H.sourceTime(c,local),0,0,w,h,local);
   ctx.filter=filt;
-  ctx.drawImage(cutoutCanvas(c,'clip',H.sourceTime(c,local),w,h),0,0,w,h);
+  ctx.drawImage(cutoutCanvas(c,'clip',H.sourceTime(c,local),w,h,local),0,0,w,h);
  }else{
   ctx.filter=filt;
-  paintGraded(ctx,c,'clip',H.sourceTime(c,local),w,h); /* Day 12 */
+  paintGraded(ctx,c,'clip',H.sourceTime(c,local),w,h,local); /* Day 12 */
  }
  ctx.restore();
  const adj=c.adj||{};if(adj.vignette){const g=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.35,w/2,h/2,Math.max(w,h)*.75);
@@ -940,16 +968,16 @@ function drawOverlay(ov,t,w,h){
  ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0;
  ctx.save();
  if(!seeThrough){roundRect(x,y,ow,oh,rad);ctx.clip();}
- if(cut&&!seeThrough)paintBgReplace(ov,'overlay',H.overlaySourceTime(ov,t),x,y,ow,oh);
+ if(cut&&!seeThrough)paintBgReplace(ov,'overlay',H.overlaySourceTime(ov,t),x,y,ow,oh,local);
  if(ov.flip){ctx.translate(cx,0);ctx.scale(-1,1);ctx.translate(-cx,0);}
  if(cut){
   if(seeThrough&&ov.shadow)
    ctx.filter='drop-shadow(0 '+Math.round(w*.014)+'px '+Math.round(w*.03)+'px rgba(0,0,0,.55))';
-  ctx.drawImage(cutoutCanvas(ov,'overlay',H.overlaySourceTime(ov,t),ow,oh),x,y,ow,oh);
+  ctx.drawImage(cutoutCanvas(ov,'overlay',H.overlaySourceTime(ov,t),ow,oh,local),x,y,ow,oh);
   ctx.filter='none';
  }else{
   ctx.save();ctx.translate(x,y);
-  paintGraded(ctx,ov,'overlay',H.overlaySourceTime(ov,t),ow,oh);
+  paintGraded(ctx,ov,'overlay',H.overlaySourceTime(ov,t),ow,oh,local);
   ctx.restore();
  }
  ctx.restore();
@@ -1350,6 +1378,22 @@ canvas.addEventListener('pointerdown',e=>{
   trackUI.pick=null;trackUI.error='';
   renderProps();render(playhead);
   toast('Target set — now Track & attach','track');
+  e.preventDefault();return;}
+ if(rfUI.pick){ /* Day 16: tap the subject, set the crop focus */
+  const c=project.clips.find(x=>x.id===rfUI.pick);
+  rfUI.pick=null;
+  if(c){
+   const dims=clipSourceDims(c)||{w:1280,h:720};
+   const local=H.clamp(playhead-clipStartTime(c.id),0,H.clipDur(c));
+   const state=H.reframeAt(reframeOf(c)||{x:.5,y:.5},local);
+   const r=H.reframeRect(dims.w,dims.h,canvas.width,canvas.height,state);
+   const zoom=c.zoom||1;
+   const dx=canvas.width/2+(fx*canvas.width-canvas.width/2)/zoom;
+   const dy=canvas.height/2+(fy*canvas.height-canvas.height/2)/zoom;
+   snapshot();
+   setManualFocus(c,(dx-r.x)/r.w,(dy-r.y)/r.h);
+   toast('Focus set — the crop centres there','focus');}
+  renderProps();render(playhead);save();
   e.preventDefault();return;}
  const ratio=canvas.width/canvas.height;
  const act=H.overlayAt(overlays(),playhead);
@@ -2112,7 +2156,7 @@ async function captureTrackFrame(t){
  const zoom=clip.zoom||1;
  g.save();
  g.translate(tw/2,th/2);g.scale(zoom,zoom);g.translate(-tw/2,-th/2);
- paintRaw(g,clip,'clip',srcT,tw,th);
+ paintRaw(g,clip,'clip',srcT,tw,th,at.local);
  g.restore();
  return{canvas:trackCanvas,tw:tw,th:th,clip:clip};}
 function trackProgressUi(done,totalSteps){
@@ -2267,6 +2311,367 @@ async function runTracking(item,kind){
  restoreTrackPreview(item);save();
  toast('Attached — '+kf.x.length+' diamonds, seen in '+
   stats.foundPct+'% of the scan. Press play','track');}
+
+
+/* ---------- Day 16: auto-reframe ----------
+   The crop follows the subject instead of sitting centre-frame.
+   Scan points are SOURCE-frame fractions, so one scan serves every
+   aspect; switching 9:16 <-> 16:9 just re-tightens the same keys.
+   Smart focus is on-device saliency+motion (no download); Face and
+   Person reuse the Day 15 MediaPipe models behind the same consent
+   download. Manual focus (sliders / tap on preview) overrides: with
+   keys present it writes a key at the playhead, Day 8 auto-key style. */
+const rfUI={engine:'smart',scope:'clip',smooth:.55,headroom:.06,
+ busy:false,cancel:false,progress:0,pick:null,error:''};
+function reframeOf(c){return H.normalizeReframe(c&&c.reframe);}
+function ensureReframe(c){
+ if(!c.reframe)c.reframe={mode:'fill',x:.5,y:.5,zoom:1,keys:[]};
+ return c.reframe;}
+function clipSourceDims(c){
+ if(!c)return null;
+ if(c.type==='sample')return{w:1280,h:720,sample:true};
+ const m=mediaEls[c.id];
+ if(m&&m.el&&(m.el.videoWidth||m.el.naturalWidth))
+  return{w:m.el.videoWidth||m.el.naturalWidth,
+   h:m.el.videoHeight||m.el.naturalHeight};
+ return null;}
+function setManualFocus(c,x,y){
+ const rf=ensureReframe(c);
+ rf.x=H.clamp(x,0,1);rf.y=H.clamp(y,0,1);
+ const local=playhead-clipStartTime(c.id),dur=H.clipDur(c);
+ if(rf.keys&&rf.keys.length&&local>=-.001&&local<=dur+.001){
+  const t=H.clamp(Math.round(local*1000)/1000,0,dur);
+  const near=rf.keys.find(k=>Math.abs(k.t-t)<.15);
+  if(near){near.x=rf.x;near.y=rf.y;}
+  else{rf.keys.push({t:t,x:rf.x,y:rf.y});
+   rf.keys.sort((a,b)=>a.t-b.t);}}}
+function reframePanelHtml(c){
+ const ui=rfUI,rf=reframeOf(c);
+ const dims=clipSourceDims(c);
+ const local=H.clamp(playhead-clipStartTime(c.id),0,H.clipDur(c));
+ const here=rf?H.reframeAt(rf,local):{x:.5,y:.5,zoom:1,mode:'fill'};
+ const model=ui.engine==='smart'?null:trackModels[ui.engine];
+ const loss=dims?Math.round(H.cropLoss(dims.w,dims.h,project.aspect)*100):null;
+ let html='<div class="rfPanel">'+
+  '<div class="propHead">'+I('reframe',15)+'Auto-reframe'+
+  (rf&&rf.keys.length?'<span class="rfBadge">'+I('check',12)+' '+
+   (rf.engine?H.reframeEngine(rf.engine).name+' · ':'')+
+   rf.keys.length+' crop keys'+
+   (rf.foundPct!=null?' · seen '+rf.foundPct+'%':'')+'</span>':'')+
+  '</div>'+
+  '<p class="note">'+I('info',14)+'<span>One video, every format: '+
+  'the crop follows the subject instead of chopping heads off centre-frame. '+
+  'Pick a format, pick how to follow, scan once — the same keys work in every aspect.</span></p>'+
+  '<div class="rfAspects" role="group" aria-label="Preview format">'+
+  H.REFRAME_ASPECTS.map(a=>{
+   const l=dims?Math.round(H.cropLoss(dims.w,dims.h,a.id)*100):null;
+   return '<button data-rfaspect="'+a.id+'" class="rfAspect'+
+    (project.aspect===a.id?' on':'')+'" title="'+a.use+'">'+
+    '<span class="rfShape" style="aspect-ratio:'+
+    a.id.replace(':','/')+'"><i></i></span>'+
+    '<b>'+a.name+'</b><small>'+a.use+'</small>'+
+    (l!=null?'<small class="rfLoss">'+(l===0?'no crop':'crop −'+l+'%')+
+     '</small>':'')+'</button>';}).join('')+'</div>'+
+  '<div class="propHead">'+I('crop',15)+'How to fit</div>'+
+  '<div class="chiprow">'+H.REFRAME_MODES.map(m=>
+   '<button data-rfmode="'+m.id+'" class="'+
+   (here.mode===m.id?'on':'')+'" title="'+m.note+'">'+
+   I(m.icon,15)+m.name+'</button>').join('')+'</div>'+
+  '<p class="note">'+I('info',14)+'<span>'+
+  H.reframeMode(here.mode).note+
+  (dims&&loss!=null?(here.mode==='fill'
+   ?' This clip is '+dims.w+'×'+dims.h+(dims.sample?' (sample)':'')+
+    '; filling '+project.aspect+' keeps about '+(100-loss)+
+    '% of the picture.'
+   :' Nothing is cropped in this mode — the whole '+
+    dims.w+'×'+dims.h+' frame stays visible.'):'')+
+  '</span></p>'+
+  '<div class="propHead">'+I('focus',15)+'Follow what?</div>'+
+  '<div class="chiprow">'+H.REFRAME_ENGINES.map(e=>
+   '<button data-rfengine="'+e.id+'" class="'+
+   (ui.engine===e.id?'on':'')+'" title="'+e.note+'">'+
+   I(e.icon,15)+e.name+'</button>').join('')+'</div>'+
+  '<p class="note">'+I(H.reframeEngine(ui.engine).icon,14)+'<span>'+
+  H.reframeEngine(ui.engine).note+'</span></p>';
+ if(model&&model.status!=='ready'){
+  if(model.status==='loading')
+   html+='<p class="note">'+I('timer',14)+'<span>Downloading… keep this tab open.</span></p>';
+  else
+   html+='<p class="note">'+I('download',14)+'<span>First use downloads the '+
+    (ui.engine==='face'
+     ?'face finder once (a few MB runtime + a small 230 KB model)'
+     :'person tracker once (a few MB runtime + a 5.5 MB model)')+
+    ', then it is cached. Your video never leaves this device. Smart focus needs no download at all.</span></p>'+
+    '<button class="big" data-rfload>'+I('download',17)+
+    ' Download '+(ui.engine==='face'?'face finder':'person tracker')+
+    '</button>'+
+    (model.status==='error'
+     ?'<p class="note">'+I('alert',14)+'<span>Download failed ('+
+      esc(model.error)+'). Check your connection and try again.</span></p>'
+     :'');}
+ html+='<div class="propHead">'+I('layers',15)+'Scan</div>'+
+  '<div class="chiprow">'+
+  '<button data-rfscope="clip" class="'+(ui.scope==='clip'?'on':'')+
+  '">'+I('film',15)+'This clip</button>'+
+  '<button data-rfscope="all" class="'+(ui.scope==='all'?'on':'')+
+  '">'+I('layers',15)+'All '+project.clips.length+' clips</button></div>'+
+  '<label><span class="sliderLabel"><span>Crop smoothness</span><b>'+
+  Math.round(ui.smooth*100)+'%</b></span>'+
+  '<input type="range" data-rfrange="smooth" min="0" max="1" step="0.05" value="'+
+  ui.smooth+'" aria-label="Reframe smoothness"></label>';
+ if(ui.engine!=='smart')
+  html+='<label><span class="sliderLabel"><span>Headroom above subject</span><b>'+
+   Math.round(ui.headroom*100)+'%</b></span>'+
+   '<input type="range" data-rfrange="headroom" min="0" max="0.2" step="0.01" value="'+
+   ui.headroom+'" aria-label="Reframe headroom"></label>';
+ if(ui.busy)
+  html+='<div class="trackProg" role="progressbar" aria-valuenow="'+
+   Math.round(ui.progress*100)+'" aria-valuemin="0" aria-valuemax="100">'+
+   '<span class="trackProgLabel">Scanning for the subject… '+
+   Math.round(ui.progress*100)+'%</span>'+
+   '<span class="trackProgBar"><i style="width:'+
+   Math.round(ui.progress*100)+'%"></i></span></div>'+
+   '<button data-rfcancel>'+I('x',15)+' Cancel scan</button>';
+ else
+  html+='<button class="big rfRun" data-rfrun>'+I('reframe',17)+
+   ' Auto-reframe '+(ui.scope==='all'?'all clips':'this clip')+
+   ' for '+project.aspect+'</button>';
+ if(ui.error)
+  html+='<p class="note">'+I('alert',14)+'<span>'+esc(ui.error)+
+   '</span></p>';
+ html+='<div class="propHead">'+I('move',15)+'Manual override</div>'+
+  '<div class="grid2">'+
+  '<label><span class="sliderLabel"><span>Focus X</span><b>'+
+  Math.round(here.x*100)+'%</b></span>'+
+  '<input type="range" data-rffocus="x" min="0" max="1" step="0.01" value="'+
+  here.x+'" aria-label="Focus X"></label>'+
+  '<label><span class="sliderLabel"><span>Focus Y</span><b>'+
+  Math.round(here.y*100)+'%</b></span>'+
+  '<input type="range" data-rffocus="y" min="0" max="1" step="0.01" value="'+
+  here.y+'" aria-label="Focus Y"></label></div>'+
+  '<label><span class="sliderLabel"><span>Extra zoom</span><b>'+
+  here.zoom.toFixed(2)+'×</b></span>'+
+  '<input type="range" data-rfzoom min="1" max="2.5" step="0.05" value="'+
+  here.zoom+'" aria-label="Reframe extra zoom"></label>'+
+  '<button data-rfpick class="'+(ui.pick===c.id?'on':'')+'">'+
+  I('cursor',15)+(ui.pick===c.id
+   ?'Now tap the subject on the preview…'
+   :'Tap subject on preview')+'</button>'+
+  '<p class="note">'+I('info',14)+'<span>'+
+  (rf&&rf.keys.length
+   ?'Focus sliders and tapping write a crop key at the playhead — nudge one moment without re-scanning.'
+   :'Set the focus by hand for a still crop, or scan above to follow movement.')+
+  ' Text and captions keep their positions in every format; check them after switching.</span></p>';
+ if(rf)
+  html+='<button data-rfclear class="kfDanger">'+I('eraser',15)+
+   'Clear reframe (back to centre crop)</button>';
+ html+='</div>';
+ return html;}
+function bindReframePanel(box,c){
+ const panel=box.querySelector('.rfPanel');
+ if(!panel)return;
+ const ui=rfUI;
+ panel.querySelectorAll('[data-rfaspect]').forEach(b=>b.onclick=()=>{
+  if(project.aspect===b.dataset.rfaspect)return;
+  snapshot();project.aspect=b.dataset.rfaspect;
+  applyAspect();refresh();save();
+  toast('Previewing '+project.aspect+
+   ' — the crop keys follow in every format','reframe');});
+ panel.querySelectorAll('[data-rfmode]').forEach(b=>b.onclick=()=>{
+  snapshot();ensureReframe(c).mode=b.dataset.rfmode;
+  renderProps();render(playhead);save();});
+ panel.querySelectorAll('[data-rfengine]').forEach(b=>b.onclick=()=>{
+  ui.engine=b.dataset.rfengine;ui.error='';renderProps();});
+ panel.querySelectorAll('[data-rfscope]').forEach(b=>b.onclick=()=>{
+  ui.scope=b.dataset.rfscope;renderProps();});
+ panel.querySelectorAll('[data-rfrange]').forEach(inp=>{
+  inp.oninput=e=>{
+   ui[inp.dataset.rfrange]=parseFloat(e.target.value);
+   const lab=inp.closest('label').querySelector('b');
+   if(lab)lab.textContent=Math.round(
+    parseFloat(e.target.value)*100)+'%';};});
+ const load=panel.querySelector('[data-rfload]');
+ if(load)load.onclick=async()=>{
+  try{await loadTrackModel(ui.engine);
+   toast((ui.engine==='face'?'Face finder':'Person tracker')+
+    ' ready — tap Auto-reframe','reframe');}
+  catch(e){toast('Download failed — Smart focus needs no download','alert');}};
+ const run=panel.querySelector('[data-rfrun]');
+ if(run)run.onclick=()=>runReframe(c);
+ const cancel=panel.querySelector('[data-rfcancel]');
+ if(cancel)cancel.onclick=()=>{ui.cancel=true;};
+ panel.querySelectorAll('[data-rffocus]').forEach(inp=>{
+  inp.oninput=e=>{
+   const here=H.reframeAt(reframeOf(c)||{x:.5,y:.5},
+    H.clamp(playhead-clipStartTime(c.id),0,H.clipDur(c)));
+   if(inp.dataset.rffocus==='x')
+    setManualFocus(c,parseFloat(e.target.value),here.y);
+   else setManualFocus(c,here.x,parseFloat(e.target.value));
+   const lab=inp.closest('label').querySelector('b');
+   if(lab)lab.textContent=Math.round(
+    parseFloat(e.target.value)*100)+'%';
+   render(playhead);save();};});
+ const zoom=panel.querySelector('[data-rfzoom]');
+ if(zoom)zoom.oninput=e=>{
+  ensureReframe(c).zoom=parseFloat(e.target.value);
+  const lab=zoom.closest('label').querySelector('b');
+  if(lab)lab.textContent=parseFloat(e.target.value).toFixed(2)+'×';
+  render(playhead);save();};
+ const pick=panel.querySelector('[data-rfpick]');
+ if(pick)pick.onclick=()=>{
+  if(ui.pick===c.id){ui.pick=null;renderProps();return;}
+  ui.pick=c.id;ui.error='';
+  const start=clipStartTime(c.id),dur=H.clipDur(c);
+  if(playhead<start||playhead>start+dur){
+   playhead=H.clamp(start+Math.min(.1,dur/2),0,total());
+   syncMedia(playhead,false);}
+  renderProps();render(playhead);
+  toast('Tap the subject, right on the preview','focus');};
+ const clear=panel.querySelector('[data-rfclear]');
+ if(clear)clear.onclick=()=>{
+  snapshot();c.reframe=null;ui.error='';ui.pick=null;
+  renderProps();render(playhead);save();
+  toast('Reframe cleared — centre crop, undo restores','eraser');};}
+const rfCanvas=document.createElement('canvas');
+/* Full SOURCE frame at clip-local t (no crop), so focus fractions
+   are aspect-independent. Max dimension 360 for phone scans. */
+async function captureSourceFrame(c,local){
+ const srcT=H.sourceTime(c,local);
+ const dims=clipSourceDims(c);
+ if(!dims)return null;
+ const sc=Math.min(1,360/Math.max(dims.w,dims.h));
+ const tw=Math.max(2,Math.round(dims.w*sc)),
+  th=Math.max(2,Math.round(dims.h*sc));
+ if(rfCanvas.width!==tw||rfCanvas.height!==th){
+  rfCanvas.width=tw;rfCanvas.height=th;}
+ const g=rfCanvas.getContext('2d',{willReadFrequently:true});
+ g.fillStyle='#000';g.fillRect(0,0,tw,th);
+ if(c.type==='sample'){
+  g.save();g.scale(tw/1280,th/720);
+  drawSample(c,srcT,1280,720,true,g);g.restore();
+ }else{
+  const m=mediaEls[c.id];
+  if(!m||!m.el)return null;
+  if(c.type==='video'){m.el.pause();await seekElement(m.el,srcT);}
+  g.drawImage(m.el,0,0,tw,th);}
+ return{canvas:rfCanvas,tw:tw,th:th};}
+function rfProgressUi(done,totalSteps){
+ rfUI.progress=totalSteps?done/totalSteps:0;
+ const bar=document.querySelector('.rfPanel .trackProgBar i');
+ const lab=document.querySelector('.rfPanel .trackProgLabel');
+ const pct=Math.round(rfUI.progress*100);
+ if(bar)bar.style.width=pct+'%';
+ if(lab)lab.textContent='Scanning for the subject… '+pct+'%';}
+async function scanReframeClip(c,onStep){
+ const ui=rfUI,dur=H.clipDur(c);
+ const times=H.trackSampleTimes(0,dur);
+ const points=new Array(times.length);
+ let prev=null,prevGray=null;
+ for(let i=0;i<times.length;i++){
+  if(ui.cancel)break;
+  const t=times[i],frame=await captureSourceFrame(c,t);
+  let point;
+  if(!frame)point={t:t,x:.5,y:.5,size:.3,found:false,score:0};
+  else if(ui.engine==='smart'){
+   const g=frame.canvas.getContext('2d',{willReadFrequently:true});
+   const gray=H.grayFromRgba(
+    g.getImageData(0,0,frame.tw,frame.th).data,frame.tw,frame.th);
+   const f=H.saliencyFocus(gray,frame.tw,frame.th,prevGray);
+   prevGray=gray;
+   point={t:t,x:f.x,y:f.y,size:.3,found:f.found,score:f.score};
+  }else{
+   const model=trackModels[ui.engine].obj;
+   let anchor=null;
+   try{
+    if(ui.engine==='face'){
+     const res=model.detect(frame.canvas);
+     const cands=(res.detections||[]).map(d=>{
+      const b=d.boundingBox;
+      return H.faceAnchor({x:b.originX/frame.tw,
+       y:b.originY/frame.th,w:b.width/frame.tw,
+       h:b.height/frame.th});}).filter(Boolean);
+     anchor=H.pickDetection(cands,prev);
+    }else{
+     const res=model.detect(frame.canvas);
+     const cands=(res.landmarks||[]).map(lm=>
+      H.poseAnchor(lm,'head')).filter(Boolean);
+     anchor=H.pickDetection(cands,prev);}
+   }catch(e){anchor=null;}
+   if(anchor)prev=anchor;
+   point=anchor
+    ?{t:t,x:anchor.x,y:anchor.y,size:anchor.size,found:true,score:1}
+    :{t:t,x:prev?prev.x:.5,y:prev?prev.y:.5,
+      size:prev?prev.size:.3,found:false,score:0};}
+  points[i]=point;
+  if(onStep)onStep(point);
+  if(i%3===0)await new Promise(r=>setTimeout(r,0));}
+ return points.filter(Boolean);}
+async function runReframe(selected){
+ const ui=rfUI;
+ if(ui.busy)return;
+ if(ui.engine!=='smart'&&trackModels[ui.engine].status!=='ready'){
+  ui.error='Download the '+(ui.engine==='face'
+   ?'face finder':'person tracker')+
+   ' first — or use Smart focus, which needs no download.';
+  renderProps();return toast(ui.error,'download');}
+ const targets=ui.scope==='all'?project.clips.slice():[selected];
+ pause();ui.busy=true;ui.cancel=false;ui.error='';ui.progress=0;
+ ui.pick=null;renderProps();
+ const totalSteps=targets.reduce((a,c)=>
+  a+H.trackSampleTimes(0,H.clipDur(c)).length,0);
+ let done=0;
+ const results=[];
+ try{
+  for(const c of targets){
+   if(ui.cancel)break;
+   const points=await scanReframeClip(c,()=>{
+    done++;rfProgressUi(done,totalSteps);});
+   results.push({clip:c,points:points,
+    stats:H.trackStats(points)});}
+ }catch(e){
+  ui.busy=false;
+  ui.error='The scan hit a problem ('+((e&&e.message)||'unknown')+
+   '). Nothing was changed — try again, or set the focus by hand below.';
+  renderProps();render(playhead);
+  return toast('Reframe scan failed — nothing changed','alert');}
+ ui.busy=false;
+ if(ui.cancel){
+  ui.error='Scan cancelled — nothing was changed.';
+  renderProps();render(playhead);
+  return toast('Scan cancelled','x');}
+ const usable=results.filter(r=>
+  r.stats.found>=3&&r.stats.foundPct>=25);
+ if(!usable.length){
+  const pct=results.length?results[0].stats.foundPct:0;
+  ui.error='Could not follow '+(ui.engine==='face'?'a face'
+   :ui.engine==='person'?'a person':'the action')+
+   ' here — seen in only '+pct+'% of the scan. '+
+   (ui.engine==='smart'
+    ?'Try Face or Person, or set the focus by hand below.'
+    :'Try a clearer, closer shot, Smart focus, or set the focus by hand below.')+
+   ' Nothing was changed.';
+  renderProps();render(playhead);
+  return toast('Subject lost — nothing changed','alert');}
+ snapshot();
+ for(const r of usable){
+  const prevRf=reframeOf(r.clip);
+  const keys=H.reframeKeysFromPoints(r.points,{
+   dur:H.clipDur(r.clip),smooth:ui.smooth,
+   headroom:ui.engine==='smart'?0:ui.headroom});
+  r.clip.reframe={mode:prevRf?prevRf.mode:'fill',
+   x:keys.length?keys[0].x:.5,y:keys.length?keys[0].y:.5,
+   zoom:prevRf?prevRf.zoom:1,keys:keys,engine:ui.engine,
+   foundPct:r.stats.foundPct,aspect:project.aspect,at:Date.now()};}
+ const skipped=results.length-usable.length;
+ playhead=clipStartTime(selected.id);
+ refresh();syncMedia(playhead,false);
+ seekFrameSources(playhead).then(()=>render(playhead));
+ save();
+ toast('Reframed '+usable.length+' clip'+
+  (usable.length>1?'s':'')+' for '+project.aspect+
+  (skipped?' ('+skipped+' skipped — subject not found)':'')+
+  '. Press play','reframe');}
+
 
 /* ---------- Day 9: background panel (clip + overlay) ---------- */
 function refreshBgPanels(){if(project)renderProps();}
@@ -2797,6 +3202,7 @@ function renderProps(){
   '<label>Zoom <input type="range" id="cpZoom" min="1" max="2.5" step="0.05" value="'+(c.zoom||1)+'"></label>'+
   '<label>Opacity <input type="range" id="cpOp" min="0.15" max="1" step="0.05" value="'+(c.opacity==null?1:c.opacity)+'"></label>'+
   '<label>Clip volume <input type="range" id="cpVol" min="0" max="1" step="0.05" value="'+(c.volume==null?1:c.volume)+'"></label>'+
+  reframePanelHtml(c)+
   bgPanelHtml(c,'clip')+
   '<p class="note">'+I('trim',14)+'<span>'+c.name+' · '+H.fmtTime(H.clipDur(c))+' on timeline. Drag clip edges to trim, drag clip to reorder.</span></p>'
   :emptyState('film','Select a clip on the timeline to edit its speed, transition and effects.');
@@ -2806,6 +3212,7 @@ function renderProps(){
   $('#cpZoom').oninput=e=>{c.zoom=parseFloat(e.target.value);render(playhead);save();};
   $('#cpOp').oninput=e=>{c.opacity=parseFloat(e.target.value);render(playhead);save();};
   $('#cpVol').oninput=e=>{c.volume=parseFloat(e.target.value);save();};
+  bindReframePanel($('#clipProps'),c);
   bindBgPanel($('#clipProps'),c,'clip');
   const rp=$('#cpReplace');if(rp)rp.onclick=()=>openSlotPicker(c.id);}
  /* text props */
@@ -4719,6 +5126,9 @@ document.addEventListener('keydown',e=>{
    srt:()=>H.cuesToSrt(captions().cues),vtt:()=>H.cuesToVtt(captions().cues)},
   overlays:{list:overlays,renderProps:renderOverlayProps},
   keyframes:{ui:kfUI,panel:kfPanelHtml},
+  reframe:{ui:rfUI,panel:reframePanelHtml,run:runReframe,
+   scan:scanReframeClip,capture:captureSourceFrame,
+   dims:clipSourceDims,setFocus:setManualFocus},
   tracking:{ui:trackUI,models:trackModels,panel:trackPanelHtml,
    run:runTracking,loadModel:loadTrackModel,
    capture:captureTrackFrame},

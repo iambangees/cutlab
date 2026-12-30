@@ -129,6 +129,22 @@ burns into preview, cover and both exports, every diamond stays tweakable,
 and undo removes the whole track. If the target is lost for most of the scan,
 CutLab says so plainly and changes nothing.
 
+## Auto-reframe
+
+Clip tab → **Auto-reframe**: one video, every format. Aspect cards (9:16 /
+16:9 / 1:1 / 4:5) preview each variant and say plainly how much a fill-crop
+throws away for that clip (a 16:9 clip into 9:16 keeps about 32%). Three ways
+to fit — **Fill crop** (crop follows the subject), **Blur fill** (whole frame
+over a blurred copy of itself), **Fit + bars** — and three ways to follow:
+**Smart focus** (no download; follows the busiest, most-moving part of the
+frame), **Face** (best for talking head) or **Person**, reusing the motion
+tracking models behind the same download consent. Scan this clip or all clips,
+with smoothness and headroom controls; the crop path is stored as source-frame
+keys, so one scan serves every aspect and split/trim slice the keys with the
+clip. Manual override: focus sliders, extra zoom, or tap the subject on the
+preview (writes a crop key at the playhead). If the subject is lost for most
+of the scan, CutLab says so and changes nothing.
+
 ## Overlay track / PiP
 
 Media tab → **Add overlay video / photo**: a second layer floats over the main clip

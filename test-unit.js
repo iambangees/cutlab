@@ -1146,6 +1146,90 @@ ok('trackSampleTimes ~10/s capped',
  H.trackSampleTimes(3,2)[0]===3);
 ok('day15 icons exist',
  ['track','face','anchor'].every(n=>!!H.ICONS[n]));
+/* Day 16: auto-reframe */
+ok('reframe aspects + modes + engines',
+ H.REFRAME_ASPECTS.length===4&&H.REFRAME_MODES.length===3&&
+ H.REFRAME_ENGINES.length===3&&
+ H.reframeEngine('smart').name==='Smart focus'&&
+ H.reframeMode('nope').id==='fill');
+ok('cropLoss 16:9 into 9:16 throws away ~68%',
+ Math.abs(H.cropLoss(1920,1080,'9:16')-.684)<.01&&
+ H.cropLoss(1080,1920,'9:16')===0&&
+ Math.abs(H.cropLoss(1920,1080,'1:1')-.4375)<.01);
+ok('reframeRect fill centres the focus, frame covered',
+ (()=>{const r=H.reframeRect(1920,1080,405,720,
+  {mode:'fill',x:.2,y:.5,zoom:1});
+  return Math.abs((r.x+.2*r.w)-202.5)<1&&r.x<=0&&r.x+r.w>=405&&
+   Math.abs(r.visible-.316)<.01;})());
+ok('reframeRect fill clamps at the edge, no gap',
+ (()=>{const r=H.reframeRect(1920,1080,405,720,
+  {mode:'fill',x:0,y:1,zoom:1});
+  return r.x===0&&r.y===0;})());
+ok('reframeRect bars fits whole frame',
+ (()=>{const r=H.reframeRect(1920,1080,405,720,
+  {mode:'bars',x:.9,y:.1,zoom:1});
+  return r.w===405&&Math.abs(r.h-227.8)<1&&r.visible===1&&
+   r.x===0&&r.y>200;})());
+ok('reframeRect zoom tightens the crop',
+ H.reframeRect(1920,1080,405,720,{mode:'fill',x:.5,y:.5,zoom:2})
+  .visible<H.reframeRect(1920,1080,405,720,
+  {mode:'fill',x:.5,y:.5,zoom:1}).visible);
+ok('normalizeReframe clamps + dedups + junk',
+ (()=>{const n=H.normalizeReframe({mode:'blur',x:2,y:-1,zoom:9,
+   keys:[{t:1,x:.5,y:.5},{t:1.004,x:.6,y:.5},{t:'x',x:0,y:0}]});
+  return n.mode==='blur'&&n.x===1&&n.y===0&&n.zoom===2.5&&
+   n.keys.length===1&&n.keys[0].x===.6&&
+   H.normalizeReframe(null)===null&&
+   H.normalizeReframe('junk')===null;})());
+ok('reframeAt smoothsteps between keys, holds ends',
+ (()=>{const rf={mode:'fill',keys:[{t:0,x:.2,y:.4},
+   {t:2,x:.8,y:.6}]};
+  return H.reframeAt(rf,-1).x===.2&&H.reframeAt(rf,9).x===.8&&
+   Math.abs(H.reframeAt(rf,1).x-.5)<.001&&
+   H.reframeAt(rf,.5).x<.35;})());
+ok('saliencyFocus finds the bright block, flat frame not found',
+ (()=>{const g=new Uint8Array(64*48);
+  for(let y=10;y<30;y++)for(let x=44;x<58;x++)g[y*64+x]=255;
+  const f=H.saliencyFocus(g,64,48,null);
+  const flat=H.saliencyFocus(new Uint8Array(64*48).fill(120),
+   64,48,null);
+  return f.found&&f.x>.7&&f.y>.3&&f.y<.55&&
+   !flat.found&&flat.x===.5;})());
+ok('saliencyFocus motion beats a static edge',
+ (()=>{const a=new Uint8Array(64*48),b=new Uint8Array(64*48);
+  for(let y=10;y<30;y++){for(let x=6;x<18;x++){a[y*64+x]=255;
+   b[y*64+x]=255;}for(let x=46;x<56;x++)b[y*64+x]=200;}
+  const f=H.saliencyFocus(b,64,48,a);
+  return f.found&&f.x>.55;})());
+ok('reframeKeysFromPoints follows, pins ends, headroom lifts',
+ (()=>{const pts=[];for(let i=0;i<=20;i++)
+   pts.push({t:i/10,x:.2+.03*i,y:.5,found:true});
+  const k=H.reframeKeysFromPoints(pts,
+   {dur:2,smooth:0,headroom:.08});
+  return k[0].t===0&&Math.abs(k[0].x-.2)<.01&&
+   k[k.length-1].t===2&&Math.abs(k[k.length-1].x-.8)<.01&&
+   Math.abs(k[0].y-.42)<.01;})());
+ok('reframeKeysFromPoints deadzone: still subject, still crop',
+ (()=>{const pts=[];for(let i=0;i<=40;i++)
+   pts.push({t:i/10,x:.5+((i%2)?.004:-.004),y:.5,found:true});
+  return H.reframeKeysFromPoints(pts,{dur:4,smooth:.5})
+   .length<=5;})());
+ok('sliceReframe rebases with sampled boundaries',
+ (()=>{const s=H.sliceReframe({mode:'fill',
+   keys:[{t:0,x:.2,y:.5},{t:4,x:.8,y:.5}]},1,3);
+  return s.keys.length===2&&s.keys[0].t===0&&
+   Math.abs(s.keys[0].x-.294)<.01&&s.keys[1].t===2&&
+   Math.abs(s.keys[1].x-.706)<.01;})());
+ok('splitClip slices reframe keys with the clip',
+ (()=>{const sp=H.splitClip({id:'a',trimStart:0,trimEnd:4,
+   speed:1,reframe:{mode:'fill',
+   keys:[{t:0,x:.2,y:.5},{t:4,x:.8,y:.5}]}},2,'b');
+  return sp[0].reframe.keys[1].x===.5&&
+   sp[1].reframe.keys[0].x===.5&&
+   sp[1].reframe.keys[1].x===.8&&
+   sp[0].reframe!==sp[1].reframe;})());
+ok('day16 icons exist',
+ ['reframe','focus'].every(n=>!!H.ICONS[n]));
 
 
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);
