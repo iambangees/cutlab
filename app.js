@@ -65,6 +65,10 @@ function wavBlob(buf){const nCh=buf.numberOfChannels,len=buf.length*2*nCh+44,ab=
 async function loadSample(){
  snapshot();project=blankProject('Sample — Lagos vibes');
  project.clips=[sampleClip(265,'Purple intro',3),sampleClip(18,'Sunset',3),sampleClip(160,'Mint outro',3)];
+ /* Day 17: sample graphics are slots, so sample-to-own is one tap
+    per clip (or one bulk pick) instead of delete-and-rebuild. */
+ const slotHints=['Your opening shot','Your main moment','Your closing shot'];
+ project.clips.forEach((c,i)=>{c.slot={label:c.name,hint:slotHints[i],filled:false};});
  /* Day 16 demo: Mint outro crop glides across the frame */
  project.clips[2].reframe={mode:'fill',x:.3,y:.5,zoom:1.15,
   keys:[{t:0,x:.3,y:.5},{t:1.5,x:.5,y:.45},{t:3,x:.7,y:.5}],
@@ -164,12 +168,9 @@ $('#saveTplBtn').onclick=async()=>{
  $('#tplName').value='';renderMyTemplates();
  toast('Saved "'+rec.name+'" — find it under My templates','save');};
 function openSlotPicker(id){pendingSlotId=id;$('#slotInput').click();}
-$('#slotInput').onchange=async e=>{
- const f=e.target.files[0];e.target.value='';
- const idx=project.clips.findIndex(c=>c.id===pendingSlotId);
- if(!f||idx<0)return;
+async function replaceSlotWithFile(idx,f){
  const clip=project.clips[idx],slotDur=H.clipDur(clip);
- snapshot();const id=H.uid();await blobSet(id,f);
+ const id=H.uid();await blobSet(id,f);
  const isVideo=f.type.startsWith('video');let duration=slotDur;
  if(isVideo){const url=URL.createObjectURL(f);const v=document.createElement('video');
   v.src=url;v.preload='metadata';
@@ -177,13 +178,37 @@ $('#slotInput').onchange=async e=>{
   duration=v.duration||slotDur;URL.revokeObjectURL(url);}
  project.clips[idx]=H.replaceSlotClip(clip,
   {id,type:isVideo?'video':'image',name:f.name.replace(/\.[^.]+$/,''),duration});
- await ensureMedia();sel={kind:'clip',id};refresh();save();
+ return{id,isVideo,duration,slotDur,label:clip.slot?clip.slot.label:'Slot'};}
+$('#slotInput').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';
+ const idx=project.clips.findIndex(c=>c.id===pendingSlotId);
+ if(!f||idx<0)return;
+ snapshot();const done=await replaceSlotWithFile(idx,f);
+ await ensureMedia();sel={kind:'clip',id:done.id};refresh();save();
  const prog=H.templateProgress(project);
  if(prog.remaining===0)toast('All slots filled — edit the words, then Export','checkCircle');
- else toast((clip.slot?clip.slot.label:'Slot')+' filled'+
-  (isVideo&&duration>slotDur+.05?' (trimmed to the slot — drag its edge to extend)':
-   isVideo&&duration<slotDur-.05?' (shorter than the slot, clip shortened)':'')+
+ else toast(done.label+' filled'+
+  (done.isVideo&&done.duration>done.slotDur+.05?' (trimmed to the slot — drag its edge to extend)':
+   done.isVideo&&done.duration<done.slotDur-.05?' (shorter than the slot, clip shortened)':'')+
   ' · '+prog.remaining+' to go','swap');};
+/* Day 17 bulk sample-to-own: pick several files once, they fill the
+   open slots in order. Extra files are named, never silently added. */
+$('#bulkSlotInput').onchange=async e=>{
+ const files=[...e.target.files];e.target.value='';
+ if(!files.length)return;
+ const plan=H.planSlotFill(H.templateSlots(project),files.length);
+ if(!plan.used)return toast('No sample slots left to replace','info');
+ snapshot();let lastId=null;
+ for(let i=0;i<plan.used;i++){
+  const idx=project.clips.findIndex(c=>c.id===plan.slotIds[i]);
+  if(idx>=0)lastId=(await replaceSlotWithFile(idx,files[i])).id;}
+ await ensureMedia();if(lastId)sel={kind:'clip',id:lastId};
+ refresh();save();
+ toast(plan.used+' slot'+(plan.used===1?'':'s')+' filled with your media'+
+  (plan.remainingAfter?' · '+plan.remainingAfter+' still sample':' — all yours now')+
+  (plan.extraFiles?' · '+plan.extraFiles+' extra file'+
+   (plan.extraFiles===1?'':'s')+' not used':''),
+  plan.remainingAfter?'swap':'checkCircle');};
 function renderSlotPanel(){
  const box=$('#slotPanel');if(!box||!project)return;
  const slots=H.templateSlots(project);
@@ -201,6 +226,103 @@ function renderSlotPanel(){
   '<p class="note">'+I('info',14)+'<span>Longer video is trimmed to the slot length so the pacing holds — drag the clip edge on the timeline to extend it. Words are editable in the Text tab.</span></p></div>';
  $$('#slotPanel .slotInfo b').forEach((b,i)=>b.textContent=slots[i].label);
  $$('#slotPanel [data-slot]').forEach(b=>b.onclick=()=>openSlotPicker(b.dataset.slot));}
+
+/* ---------- Day 17: 60-second first-edit path ----------
+   One card, one next button. State is derived from the project
+   (helpers firstEditState), so it stays truthful after undo,
+   template swaps and reopening a saved project. */
+let firstEditGoal='quick';
+try{firstEditGoal=H.firstEditPath(
+ localStorage.getItem('cutlab-first-goal')).id;}catch(e){}
+function ensureSampleSlots(){
+ if(!project)return;
+ project.clips.forEach((c,i)=>{
+  if(c.type==='sample'&&!c.slot)
+   c.slot={label:c.name||('Sample clip '+(i+1)),
+    hint:'Swap in your video or photo',filled:false};});}
+function firstEditDismissed(){
+ try{return localStorage.getItem('cutlab-first-dismissed')===
+  (project&&project.id);}catch(e){return false;}}
+function switchTab(name){
+ const btn=document.querySelector('#tabs button[data-tab="'+name+'"]');
+ if(btn)btn.click();}
+function renderFirstEdit(){
+ const box=$('#firstEdit');if(!box||!project)return;
+ ensureSampleSlots();
+ const st=H.firstEditState(project),path=H.firstEditPath(firstEditGoal);
+ const hint=$('#stageHint');
+ if(hint&&!project.clips.length)
+  hint.innerHTML=I('film',18)+'<span>Your first video starts below — add media or pick a path</span>';
+ if(firstEditDismissed()){
+  box.innerHTML='<button class="ghost feReopen" id="feReopen">'+
+   I('compass',16)+' First-edit guide · '+st.pct+'% ready</button>';
+  $('#feReopen').onclick=()=>{
+   try{localStorage.removeItem('cutlab-first-dismissed');}catch(e){}
+   renderFirstEdit();};
+  return;}
+ const nextBtn=
+  st.nextId==='media'?(st.clipCount?
+   {id:'feNext',icon:'swap',label:'Replace next sample slot'}:
+   {id:'feNext',icon:'plus',label:'Add my video / photo'}):
+  st.nextId==='words'?{id:'feNext',icon:'type',label:'Add a title'}:
+  st.nextId==='sound'?{id:'feNext',icon:'audioLines',label:'Add a generated beat'}:
+  {id:'feNext',icon:'download',label:'Export my video'};
+ box.innerHTML='<div class="feCard">'+
+  '<div class="feHead"><span class="toolTile feTile">'+I('zap',22)+'</span>'+
+  '<div><b>Your first video in about a minute</b>'+
+  '<small>'+(st.ready?'Everything is in place. Export it.':
+   'Four steps. CutLab always shows the next one.')+'</small></div>'+
+  '<button class="ghost feDismiss" id="feDismiss" aria-label="Hide first-edit guide">'+
+  I('x',15)+'</button></div>'+
+  '<div class="chiprow fePaths" role="group" aria-label="What are you making?">'+
+  H.FIRST_EDIT_PATHS.map(p=>'<button data-fepath="'+p.id+'" class="'+
+   (p.id===firstEditGoal?'on':'')+'">'+I(p.icon,15)+esc(p.name)+'</button>').join('')+
+  '</div><p class="note">'+I('info',14)+'<span>'+esc(path.blurb)+
+  (path.template?' Starting it keeps your current project saved under Projects.':'')+
+  '</span></p>'+
+  '<div class="slotBar" role="progressbar" aria-label="First video readiness" aria-valuenow="'+
+  st.pct+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+st.pct+'%"></i></div>'+
+  '<ol class="feSteps">'+st.steps.map((step,i)=>
+   '<li class="'+(step.done?'done':step.id===st.nextId?'next':'')+'">'+
+   '<span class="feStepIcon">'+I(step.done?'check':step.icon,16)+'</span>'+
+   '<span><b>'+(i+1)+'. '+esc(step.label)+'</b><small>'+esc(step.detail)+'</small></span></li>').join('')+
+  '</ol>'+
+  (st.sampleOverlays?'<p class="note">'+I('pip',14)+'<span>A sample overlay is still floating on the preview — swap or delete it in the overlay panel below before posting.</span></p>':'')+
+  '<button class="big" id="'+nextBtn.id+'">'+I(nextBtn.icon,18)+' '+nextBtn.label+'</button>'+
+  '<div class="row feAlt">'+
+  (path.template?'<button class="ghost" id="feTemplate">'+I('layout',15)+' Start the '+esc(path.name)+' template</button>':'')+
+  (st.sampleRemaining>1?'<button class="ghost" id="feBulk">'+I('swap',15)+' Replace all '+st.sampleRemaining+' samples at once</button>':'')+
+  (st.nextId==='words'?'<button class="ghost" id="feCaptions">'+I('captions',15)+' Auto-captions instead</button>':'')+
+  (st.nextId==='sound'?'<button class="ghost" id="feMusic">'+I('music',15)+' Add my own music</button>':'')+
+  '<button class="ghost" id="feTour">'+I('compass',15)+' Take the tour</button></div></div>';
+ $$('#firstEdit [data-fepath]').forEach(b=>b.onclick=()=>{
+  firstEditGoal=b.dataset.fepath;
+  try{localStorage.setItem('cutlab-first-goal',firstEditGoal);}catch(e){}
+  renderFirstEdit();});
+ $('#feDismiss').onclick=()=>{
+  try{localStorage.setItem('cutlab-first-dismissed',project.id);}catch(e){}
+  renderFirstEdit();};
+ $('#feNext').onclick=()=>{
+  if(st.nextId==='media'){
+   if(!st.clipCount)return $('#mediaInput').click();
+   const open=H.templateSlots(project).find(s=>!s.filled);
+   if(open)return openSlotPicker(open.id);
+   return $('#mediaInput').click();}
+  if(st.nextId==='words'){switchTab('text');
+   const input=$('#textInput');input.focus();input.select();return;}
+  if(st.nextId==='sound')return $('#beatBtn').click();
+  $('#exportBtn').click();};
+ const tpl=$('#feTemplate');
+ if(tpl)tpl.onclick=()=>loadTemplate(path.template);
+ const bulk=$('#feBulk');
+ if(bulk)bulk.onclick=()=>$('#bulkSlotInput').click();
+ const caps=$('#feCaptions');
+ if(caps)caps.onclick=()=>{switchTab('tools');
+  const card=$('#captionCard');
+  if(card)card.scrollIntoView({block:'start',behavior:'smooth'});};
+ const music=$('#feMusic');
+ if(music)music.onclick=()=>{switchTab('audio');$('#audioInput').click();};
+ $('#feTour').onclick=()=>startTour();}
 
 /* ---------- media elements ---------- */
 async function ensureMedia(){
@@ -1157,6 +1279,10 @@ $('#skipEndBtn').onclick=()=>{pause();playhead=total();render(playhead);syncMedi
 /* ---------- timeline UI ---------- */
 function el(html){const d=document.createElement('div');d.innerHTML=html;return d.firstElementChild;}
 function renderTimeline(){
+ const emptyBox=$('#timelineEmpty');
+ if(emptyBox){const empty=!project.clips.length;
+  emptyBox.hidden=!empty;
+  if(empty)emptyBox.innerHTML=I('film',20)+'<span>No clips yet — add media or start a template in the Media tab, and your story appears here.</span>';}
  const dur=total(),width=Math.max(dur*pxPerSec+80,$('#timelineScroll').clientWidth-56);
  $('#timeline').style.width=(width+56)+'px';
  const ruler=$('#ruler');ruler.innerHTML='';ruler.style.width=width+'px';
@@ -3301,7 +3427,7 @@ function applyAspect(){const s=H.previewSize(project.aspect,previewQualityId);ca
 function setPreviewQuality(id){previewQualityId=H.previewQuality(id).id;
  try{localStorage.setItem('cutlab-preview-quality',previewQualityId);}catch(e){}
  applyAspect();render(playhead);renderHealth(true);}
-function refresh(){applyAspect();renderTimeline();renderProps();}
+function refresh(){applyAspect();renderTimeline();renderProps();renderFirstEdit();}
 
 /* ---------- Day 1: silence remover ---------- */
 const sil={scope:'selected',preset:'balanced',thr:-40,min:.5,pad:.12,ripple:true,analysis:null,busy:false};
@@ -5134,6 +5260,7 @@ document.addEventListener('keydown',e=>{
    capture:captureTrackFrame},
  background:{seg:()=>seg,panel:bgPanelHtml,loadSegmenter,segmentItem,bgOf},
   templates:{load:loadTemplate,render:renderTemplates,slots:()=>H.templateSlots(project)},
+  firstEdit:{state:()=>H.firstEditState(project),render:renderFirstEdit},
   audio:{analyseDuck,addSfx,previewSfx,makeSfxBlob,normalizeTarget,polishTarget,fx:audioFx},
   speed:{panel:speedPanelHtml,bind:bindSpeedPanel,buildMix:buildAudioMix,setBlob:blobSet},
  colour:{render:renderColourPanel,bakedFor:bakedFor,

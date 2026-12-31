@@ -2412,6 +2412,79 @@ var TOUR_STEPS=[
   body:'Projects autosave on this device, crash recovery keeps a second copy, and you can download a project backup file to move or archive an edit. Preview quality lives here too if playback ever stutters.'}
 ];
 
+/* ---- Day 17: 60-second first-edit path ----
+   Pure state over the project: what is done, what is next. The UI
+   turns nextId into one obvious button, so a first-time user never
+   has to guess which of seven tabs matters right now. Sample and
+   unfilled template slots count as not-yet-yours: exporting the
+   demo graphics by accident is the failure this prevents. */
+var FIRST_EDIT_PATHS=[
+ {id:'quick',icon:'zap',name:'Quick social clip',template:'meme',
+  blurb:'Setup, reaction, punchline. Three swaps and you are posting.'},
+ {id:'talking',icon:'mic',name:'Talking to camera',template:'talking-head',
+  blurb:'Your face, big captions, clean cuts. Built for muted feeds.'},
+ {id:'photos',icon:'image',name:'Photo story',template:'photo-story',
+  blurb:'Five photos, slow zooms, handwritten notes, beat included.'},
+ {id:'own',icon:'film',name:'Start with my media',template:null,
+  blurb:'No template. Add clips, add words, add sound, export.'}];
+function firstEditPath(id){
+ for(var i=0;i<FIRST_EDIT_PATHS.length;i++)
+  if(FIRST_EDIT_PATHS[i].id===id)return FIRST_EDIT_PATHS[i];
+ return FIRST_EDIT_PATHS[0];}
+function firstEditState(project){
+ var clips=(project&&project.clips)||[];
+ var overlays=(project&&project.overlays)||[];
+ var texts=((project&&project.texts)||[]).filter(function(t){
+  return t.kind!=='sticker'&&String(t.text||'').trim();});
+ var cues=(project&&project.captions&&project.captions.cues)||[];
+ var audios=(project&&project.audios)||[];
+ var sampleClips=clips.filter(function(c){
+  return c.type==='sample'||(c.slot&&!c.slot.filled);});
+ var ownClips=clips.length-sampleClips.length;
+ var sampleOverlays=overlays.filter(function(o){
+  return o.type==='sample';}).length;
+ var hasWords=texts.length>0||cues.length>0;
+ var hasSound=audios.length>0||clips.some(function(c){
+  return c.type==='video'&&(c.volume==null||c.volume>0);});
+ var mediaDone=clips.length>0&&sampleClips.length===0;
+ var steps=[
+  {id:'media',icon:'film',label:'Your media in',
+   done:mediaDone,
+   detail:!clips.length?'Add a video or photo, or start from a template':
+    sampleClips.length?sampleClips.length+' sample slot'+
+     (sampleClips.length===1?'':'s')+' still to replace with yours':
+     ownClips+' clip'+(ownClips===1?'':'s')+' of yours on the timeline'},
+  {id:'words',icon:'type',label:'Words on screen',
+   done:hasWords,
+   detail:cues.length?cues.length+' caption lines ready':
+    texts.length?texts.length+' text layer'+(texts.length===1?'':'s')+' placed':
+    'A title or captions — most people watch muted'},
+  {id:'sound',icon:'music',label:'Sound sorted',
+   done:hasSound,
+   detail:audios.length?audios.length+' audio track'+
+     (audios.length===1?'':'s')+' in the mix':
+    hasSound?'Clip sound is on':'Add music, or one tap for a generated beat'},
+  {id:'export',icon:'download',label:'Export & post',
+   done:false,
+   detail:mediaDone&&hasWords&&hasSound?
+    'Ready — pick TikTok, Reels, YouTube or WhatsApp':
+    'Unlocks when the three steps above are done'}];
+ var prepDone=steps.slice(0,3).filter(function(s){return s.done;}).length;
+ var next=steps.filter(function(s){return !s.done;})[0];
+ return{steps:steps,prepDone:prepDone,prepTotal:3,
+  pct:Math.round(prepDone/3*100),nextId:next?next.id:'export',
+  ready:prepDone===3,clipCount:clips.length,ownClips:ownClips,
+  sampleRemaining:sampleClips.length,sampleOverlays:sampleOverlays,
+  duration:totalDur(clips)};}
+/* Bulk sample-to-own: files land in unfilled slots in order.
+   Extra files are reported, never silently dropped or appended. */
+function planSlotFill(slots,fileCount){
+ var open=(slots||[]).filter(function(s){return !s.filled;});
+ var take=Math.min(open.length,Math.max(0,fileCount||0));
+ return{slotIds:open.slice(0,take).map(function(s){return s.id;}),
+  used:take,extraFiles:Math.max(0,(fileCount||0)-open.length),
+  remainingAfter:open.length-take};}
+
 /* ---- project backup file (.cutlab.json) ----
    One JSON file: the project plus every media blob as base64, so
    an edit can move between devices or survive a browser wipe.
@@ -3109,7 +3182,10 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  matchColour:matchColour,
  PREVIEW_QUALITIES:PREVIEW_QUALITIES,previewQuality:previewQuality,
  previewSize:previewSize,suggestPreviewQuality:suggestPreviewQuality,
- TOUR_STEPS:TOUR_STEPS,PROJECT_FILE_VERSION:PROJECT_FILE_VERSION,
+ TOUR_STEPS:TOUR_STEPS,FIRST_EDIT_PATHS:FIRST_EDIT_PATHS,
+ firstEditPath:firstEditPath,firstEditState:firstEditState,
+ planSlotFill:planSlotFill,
+ PROJECT_FILE_VERSION:PROJECT_FILE_VERSION,
  projectMediaIds:projectMediaIds,buildProjectFile:buildProjectFile,
  base64ByteLength:base64ByteLength,
  validateProjectFile:validateProjectFile,
