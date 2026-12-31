@@ -1643,6 +1643,86 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.setViewport({width:1280,height:900});await sleep(300);
 
 
+ /* Day 17: first-edit path */
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  document.querySelector('#tabs button[data-tab="media"]').click();
+  document.getElementById('tabBody').scrollTop=0;window.scrollTo(0,0);});
+ await sleep(500);
+ const fe1=await page.evaluate(()=>({
+  card:!!document.querySelector('#firstEdit .feCard'),
+  paths:document.querySelectorAll('#firstEdit [data-fepath]').length,
+  steps:document.querySelectorAll('#firstEdit .feSteps li').length,
+  next:document.getElementById('feNext').textContent.trim(),
+  bulk:!!document.getElementById('feBulk'),
+  state:window.__cutlab.firstEdit.state()}));
+ log('first-edit card: 4 paths, 4 steps, sample blocks export',
+  fe1.card&&fe1.paths===4&&fe1.steps===4&&fe1.bulk&&
+  /Replace next sample/.test(fe1.next)&&
+  fe1.state.sampleRemaining===3&&fe1.state.nextId==='media',
+  JSON.stringify(fe1.state));
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-onboarding.png')});
+ await page.evaluate(()=>document.querySelector(
+  '#firstEdit [data-fepath="talking"]').click());await sleep(250);
+ log('first-edit goal switch remembers talking path',
+  await page.evaluate(()=>localStorage.getItem('cutlab-first-goal')==='talking'&&
+   /Talking to camera template/.test(document.getElementById('feTemplate').textContent)));
+ /* bulk sample-to-own with three real image files */
+ const bulkInput=await page.$('#bulkSlotInput');
+ await bulkInput.uploadFile(path.join(__dirname,'test-greenscreen.png'),
+  path.join(__dirname,'test-greenscreen.png'),
+  path.join(__dirname,'test-greenscreen.png'));
+ await page.waitForFunction(()=>
+  window.__cutlab.firstEdit.state().sampleRemaining===0,{timeout:15000});
+ await sleep(400);
+ const fe2=await page.evaluate(()=>({
+  state:window.__cutlab.firstEdit.state(),
+  next:document.getElementById('feNext').textContent.trim(),
+  types:window.__cutlab.project.clips.map(c=>c.type)}));
+ log('bulk replace fills all sample slots, ready to export',
+  fe2.state.ready&&fe2.state.pct===100&&
+  /Export my video/.test(fe2.next)&&
+  fe2.types.every(t=>t==='image'),JSON.stringify(fe2));
+ /* dismiss + reopen */
+ await page.evaluate(()=>document.getElementById('feDismiss').click());
+ await sleep(200);
+ const dismissed=await page.evaluate(()=>
+  !!document.getElementById('feReopen'));
+ await page.evaluate(()=>document.getElementById('feReopen').click());
+ await sleep(200);
+ log('first-edit guide dismisses and reopens',dismissed&&
+  await page.evaluate(()=>!!document.querySelector('#firstEdit .feCard')));
+ /* empty project empty-states */
+ await page.evaluate(()=>document.getElementById('projectsBtn').click());
+ await sleep(400);
+ await page.evaluate(()=>document.getElementById('newProj').click());
+ await sleep(500);
+ const fe3=await page.evaluate(()=>({
+  timelineEmpty:!document.getElementById('timelineEmpty').hidden,
+  stageHint:document.getElementById('stageHint').textContent,
+  next:document.getElementById('feNext').textContent.trim(),
+  state:window.__cutlab.firstEdit.state()}));
+ log('empty project: timeline + stage + card all say what to do',
+  fe3.timelineEmpty&&/first video/.test(fe3.stageHint)&&
+  /Add my video/.test(fe3.next)&&fe3.state.nextId==='media',
+  JSON.stringify(fe3));
+ const feEmoji=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.getElementById('firstEdit').textContent);});
+ log('no emoji in first-edit card',!feEmoji);
+ await page.setViewport({width:360,height:740});await sleep(400);
+ await page.evaluate(()=>{document.querySelector(
+   '#tabs button[data-tab="media"]').click();
+  document.getElementById('firstEdit').scrollIntoView({block:'start'});});
+ await sleep(450);
+ log('no overflow 360px with first-edit card',
+  await page.evaluate(()=>document.documentElement.scrollWidth<=
+   document.documentElement.clientWidth+1));
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-onboarding-mobile.png')});
+ await page.setViewport({width:1280,height:900});await sleep(300);
+
+
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

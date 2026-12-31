@@ -1,8 +1,8 @@
-/* cutlab SW v20 — network-first for page + code so upgrades land on
+/* cutlab SW v21 — network-first for page + code so upgrades land on
    the next load and HTML/JS can never mismatch from cache (FixAm v4
    pattern, 2026-12-21). Cache is only an offline fallback. Icons
    cache-first (they never change meaning). Cross-origin always network. */
-var CACHE = "cutlab-v20";
+var CACHE = "cutlab-v21";
 var ASSETS = ["./", "index.html", "style.css", "app.js", "helpers.js", "captions-worker.js", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {

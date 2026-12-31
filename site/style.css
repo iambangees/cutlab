@@ -533,3 +533,30 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .rfShape i{position:absolute;left:50%;top:38%;width:11px;height:11px;margin:-5.5px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.3)}
 .rfPanel .rfRun{background:linear-gradient(135deg,#7c5cff,#ff4d8d);box-shadow:0 6px 20px rgba(255,77,141,.35);min-height:46px;font-weight:800}
 @media (prefers-reduced-motion:reduce){.rfPanel .trackProgBar i{transition:none}}
+
+/* Day 17: first-edit path + empty timeline */
+.feCard{display:flex;flex-direction:column;gap:11px;background:linear-gradient(165deg,#241b4a,#14141f 58%);border:1px solid var(--accent);border-radius:16px;padding:14px;box-shadow:0 10px 30px rgba(124,92,255,.22),inset 0 1px 0 rgba(255,255,255,.07)}
+.feHead{display:flex;gap:11px;align-items:flex-start}
+.feHead>div{flex:1;min-width:0}
+.feHead b{font-size:16px;letter-spacing:-.01em;display:block}
+.feHead small{color:var(--muted);font-size:12px;line-height:1.4;display:block;margin-top:2px}
+.feTile{background:var(--gradBlue)}
+.feDismiss{flex:none;padding:7px;min-width:36px;min-height:36px}
+.fePaths button{text-transform:none}
+.feSteps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.feSteps li{display:flex;gap:8px;align-items:flex-start;background:rgba(255,255,255,.035);border:1px solid var(--lineSoft);border-radius:12px;padding:9px;min-width:0}
+.feSteps li.next{border-color:var(--accent2);background:rgba(255,77,141,.08)}
+.feSteps li.done{border-color:rgba(126,226,168,.45)}
+.feSteps b{font-size:12.5px;display:block;line-height:1.3}
+.feSteps small{color:var(--muted);font-size:11px;line-height:1.4;display:block;margin-top:2px}
+.feStepIcon{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--card);color:#b9b9d4}
+.feSteps li.next .feStepIcon{background:var(--grad);color:#fff}
+.feSteps li.done .feStepIcon{background:rgba(126,226,168,.16);color:#7ee2a8}
+.feAlt{flex-wrap:wrap}
+.feAlt button{flex:1 1 46%}
+.feReopen{width:100%}
+#timelineWrap{position:relative}
+#timelineEmpty{position:absolute;left:68px;right:12px;bottom:14px;top:86px;z-index:3;display:flex;align-items:center;justify-content:center;gap:9px;text-align:center;padding:14px;border:1.5px dashed var(--line);border-radius:14px;color:var(--muted);font-size:13px;line-height:1.5;background:rgba(11,11,18,.72);pointer-events:none}
+#timelineEmpty .ic{color:#55557a;flex:none}
+@media (max-width:420px){.feSteps{grid-template-columns:1fr}.feAlt button{flex-basis:100%}}
+@media (prefers-reduced-motion:reduce){.tabpage.on{animation:none}}

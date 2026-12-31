@@ -1232,4 +1232,50 @@ ok('day16 icons exist',
  ['reframe','focus'].every(n=>!!H.ICONS[n]));
 
 
+/* Day 17: first-edit path */
+ok('first-edit paths: 4 goals, templates resolve',
+ H.FIRST_EDIT_PATHS.length===4&&
+ H.FIRST_EDIT_PATHS.every(p=>!p.template||!!H.templateById(p.template))&&
+ H.firstEditPath('talking').template==='talking-head'&&
+ H.firstEditPath('junk').id==='quick');
+ok('firstEditState empty project starts at media',
+ (()=>{const st=H.firstEditState({clips:[],texts:[],audios:[]});
+  return st.nextId==='media'&&st.pct===0&&!st.ready&&
+   st.steps.length===4;})());
+ok('firstEditState sample slots block export readiness',
+ (()=>{const st=H.firstEditState({
+   clips:[{type:'sample',duration:3,trimStart:0,trimEnd:3,speed:1,
+    slot:{label:'Intro',filled:false}}],
+   texts:[{kind:'text',text:'Hi'}],audios:[{id:'a'}],
+   overlays:[{type:'sample'}]});
+  return st.nextId==='media'&&st.sampleRemaining===1&&
+   st.sampleOverlays===1&&st.pct===67&&!st.ready;})());
+ok('firstEditState walks words then sound then ready',
+ (()=>{const base={clips:[{type:'image',duration:4,trimStart:0,
+    trimEnd:4,speed:1}],texts:[],audios:[]};
+  const a=H.firstEditState(base);
+  const b=H.firstEditState(Object.assign({},base,
+   {texts:[{kind:'text',text:'Title'}]}));
+  const c=H.firstEditState(Object.assign({},base,
+   {texts:[{kind:'text',text:'Title'}],audios:[{id:'a'}]}));
+  const d=H.firstEditState({clips:[{type:'video',duration:5,
+    trimStart:0,trimEnd:5,speed:1,volume:1}],
+   captions:{cues:[{text:'hello'}]},texts:[],audios:[]});
+  return a.nextId==='words'&&b.nextId==='sound'&&
+   c.nextId==='export'&&c.ready&&c.pct===100&&d.ready;})());
+ok('firstEditState sticker alone is not words, muted clip not sound',
+ (()=>{const st=H.firstEditState({
+   clips:[{type:'video',duration:5,trimStart:0,trimEnd:5,speed:1,volume:0}],
+   texts:[{kind:'sticker',text:''}],audios:[]});
+  return st.nextId==='words'&&!st.steps[2].done;})());
+ok('planSlotFill fills open slots in order, extras reported',
+ (()=>{const slots=[{id:'a',filled:true},{id:'b',filled:false},
+   {id:'c',filled:false}];
+  const p1=H.planSlotFill(slots,5),p2=H.planSlotFill(slots,1),
+   p3=H.planSlotFill([],3);
+  return p1.slotIds.join()=== 'b,c'&&p1.extraFiles===3&&
+   p1.remainingAfter===0&&p2.slotIds.join()==='b'&&
+   p2.remainingAfter===1&&p3.used===0&&p3.extraFiles===3;})());
+
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

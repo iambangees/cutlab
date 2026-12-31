@@ -366,7 +366,7 @@ MediaPipe selfie segmenter (~244KB), beat-detection algorithms, Konva/Fabric/wav
 Daily sprint continues ~13:01. Goal: public-ready flagship, ease + reliability + shareability.
 
 - [x] Day 16 — Auto-reframe: face/person-aware crop 9:16/16:9/1:1/4:5, manual override, preview variants. ✅ 2026-12-30 (detail above).
-- [ ] Day 17 — Onboarding/first-edit: 60-second first video path, sample-to-own-media, empty states.
+- [x] Day 17 — Onboarding/first-edit: 60-second first video path, sample-to-own-media, empty states. ✅ 2026-12-31: first-edit card atop Media with 4 goal paths (quick social / talking / photo story / own media, template-backed where it fits), live 4-step checklist derived from the project (media → words → sound → export) with one contextual next button, sample clips are now replaceable slots with single + bulk sample-to-own (extra files reported, never silently added), sample-overlay warning, dismiss/reopen per project, empty timeline/stage states that say what to do. Verified 409/409 unit + 260/260 browser (bulk replace with real files, empty project, dismiss/reopen, no-emoji card scan, 360px).
 - [ ] Day 18 — Templates depth: more starter templates, categories, preview, brand kit.
 - [ ] Day 19 — Export reliability: device/codec matrix, fallback clarity, file-size honesty, cancel/resume.
 - [ ] Day 20 — Performance weak phones: proxy tuning, memory budget, long timeline stress.
