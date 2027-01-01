@@ -565,8 +565,8 @@ ok('applyPersonMask missing mask keeps frame',
 
 
 /* Day 10: templates */
-ok('six templates incl roadmap set',H.TEMPLATES.length===6&&
- ['talking-head','product-ad','lyrics','photo-story','meme','business-promo']
+ok('twelve templates incl roadmap set',H.TEMPLATES.length===12&&
+ ['talking-head','product-ad','lyrics','photo-story','meme','business-promo','how-to','before-after','unboxing','testimonial','event-recap','announcement']
   .every(id=>H.templateById(id)));
 ok('template themes + icons depth',H.TEMPLATE_THEMES.length===4&&
  ['layout','swap','briefcase','megaphone','tag','laugh'].every(n=>H.ICONS[n])&&
@@ -617,6 +617,48 @@ ok('instantiateTemplate fresh ids, slots reset',(()=>{const p=H.buildTemplate('l
   a.name==='Song — my edit';})());
 ok('template durations are short-form sane',H.TEMPLATES.every(t=>{
  const d=H.templateDuration(t);return d>=8&&d<=20;}));
+/* Day 18: categories/search/preview/brand kit */
+ok('template categories cover library',H.TEMPLATE_CATEGORIES.length===7&&
+ H.TEMPLATES.every(t=>H.templateCategory(t.category).id===t.category&&t.bestFor&&t.level)&&
+ ['creator','sell','story','business','fun'].every(c=>
+  H.filterTemplates(c,'').length>=1));
+ok('template search + favourites + sort',H.filterTemplates('sell','').length===3&&
+ H.filterTemplates('all','wedding').some(t=>t.id==='event-recap')&&
+ H.filterTemplates('all','customer trust').some(t=>t.id==='testimonial')&&
+ H.filterTemplates('favourites','',['meme','how-to']).length===2&&
+ H.filterTemplates('all','','','shortest')[0].id==='meme'&&
+ H.filterTemplates('all','zzzz').length===0);
+ok('template preview model storyboard',(()=>{const m=
+ H.templatePreviewModel(H.templateById('how-to'),'ocean');
+ return m.scenes.length===5&&Math.abs(m.scenes.reduce((a,x)=>a+x.pct,0)-100)<.01&&
+  m.scenes[1].words[0].includes('Step 1')&&m.captions.length===5&&
+  m.category==='Creator'&&m.scenes.every(x=>x.hue>=0&&x.hue<360);})());
+ok('brand kit normalises + initials',(()=>{const b=H.normalizeBrandKit(
+ {enabled:1,name:' Bangees Labs ',handle:'@bangeeslabs',primary:'red',
+  secondary:'#FF4D8D',style:'nope',position:'middle',watermark:false});
+ return b.enabled&&b.name==='Bangees Labs'&&b.primary==='#7c5cff'&&
+  b.secondary==='#ff4d8d'&&b.style==='pill-label'&&b.position==='top-right'&&
+  b.watermark===false&&H.brandInitials('Bangees Labs')==='BL';})());
+ok('brand kit fills placeholders + bug, no duplicates',(()=>{const brand=
+ {enabled:true,name:'Bangees Labs',handle:'@bangeeslabs',
+  tagline:'Ideas into products',cta:'DM Bangees to order',
+  primary:'#123abc',secondary:'#ff4d8d',style:'pill-label',
+  position:'bottom-left',watermark:true};
+ const p=H.buildTemplate('business-promo',{brand});
+ const bugs=p.texts.filter(t=>t.brand);
+ H.applyBrandKit(p,brand);
+ return p.texts.some(t=>t.text==='Bangees Labs')&&
+  p.texts.some(t=>t.text.includes('@bangeeslabs'))&&
+  bugs.length===1&&p.texts.filter(t=>t.brand).length===1&&
+  bugs[0].bgColor==='#123abc'&&bugs[0].x<.5&&bugs[0].y>.9&&
+  Math.abs(bugs[0].dur-H.totalDur(p.clips))<1e-9&&p.brand.name==='Bangees Labs';})());
+ok('brand kit off leaves template untouched + saved recipe strips bug',(()=>{
+ const p=H.buildTemplate('product-ad',{brand:{enabled:false,name:'Nope'}});
+ const branded=H.buildTemplate('product-ad',{brand:{enabled:true,
+  name:'Bangees Labs',handle:'@bangeeslabs'}});
+ const rec=H.projectToTemplate(branded,'Branded ad');
+ return !p.brand&&!p.texts.some(t=>t.brand)&&
+  !rec.texts.some(t=>t.brand);})());
 
 
 

@@ -373,6 +373,61 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 .tclip.slotEmpty{outline:2px dashed rgba(255,255,255,.65);outline-offset:-5px}
 
 .tplPrevIcon{position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.92)}
+
+/* Day 18: template library depth + brand kit */
+.tplTools{display:flex;gap:8px;align-items:stretch}
+.tplSearch{flex:1;display:flex;align-items:center;gap:8px;background:#14141f;border:1px solid var(--line);border-radius:12px;padding:0 11px;min-height:44px;min-width:0}
+.tplSearch .ic{color:var(--muted);flex:none}
+.tplSearch input{flex:1;min-width:0;background:none;border:0;color:var(--text);font:inherit;min-height:42px}
+.tplSearch input:focus{outline:none}
+.tplSearch:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(124,92,255,.25)}
+.tplSort{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;font-weight:700}
+.tplSort select{min-height:44px}
+#tplCats button .tplCatCount{opacity:.72;font-size:11px;font-weight:800}
+#tplCount{margin:0}
+.tplCard{position:relative}
+.tplFav{position:absolute;top:8px;right:8px;z-index:2;width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;background:rgba(10,10,20,.55);color:#fff;border:1px solid rgba(255,255,255,.28)}
+.tplFav.on{color:#ffd23f;border-color:#ffd23f}
+.tplPrev{width:100%;max-width:none;min-height:118px}
+.tplPrev .tplHeadline{position:absolute;left:9%;right:9%;top:10%;color:#fff;font-weight:900;font-size:15px;line-height:1.18;text-shadow:0 2px 10px rgba(0,0,0,.55);text-align:center}
+.tplPrev .tplSceneLabels{position:absolute;left:8%;right:8%;bottom:17%;display:flex;gap:3px}
+.tplPrev .tplSceneLabels i{flex:1;min-width:0;color:rgba(255,255,255,.94);font-size:8.5px;font-style:normal;font-weight:800;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 5px rgba(0,0,0,.7)}
+.tplPrev .tplPlayhead{position:absolute;top:0;bottom:0;width:2px;background:rgba(255,255,255,.9);box-shadow:0 0 10px rgba(255,255,255,.8);animation:tplSweep 4.5s linear infinite}
+@keyframes tplSweep{from{left:4%}to{left:96%}}
+.tplChips{display:flex;flex-wrap:wrap;gap:5px}
+.tplChips span{font-size:10.5px;font-weight:800;letter-spacing:.03em;color:var(--text);background:#211d3d;border:1px solid var(--lineSoft);border-radius:999px;padding:3px 8px}
+.tplActions{display:grid;grid-template-columns:1fr 1.25fr;gap:7px}
+.tplActions button{min-height:42px;font-weight:800}
+.tplEmpty{grid-column:1/-1;text-align:center;padding:24px 14px;border:1px dashed var(--line);border-radius:15px;color:var(--muted)}
+.tplEmpty b{display:block;color:var(--text);margin:8px 0 4px}
+.tplEmpty button{min-height:42px;margin-top:12px;font-weight:800}
+.brandCard{display:flex;flex-direction:column;gap:10px;background:linear-gradient(165deg,#1a1730,#14141f 62%);border:1px solid var(--line);border-radius:15px;padding:13px}
+.brandHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.brandHead b{font-size:14px}.brandHead .mini{color:var(--faint);font-size:11px;flex:1}
+.brandToggle{display:flex;align-items:center;gap:8px;min-height:40px;font-size:13px;font-weight:700;cursor:pointer}
+.brandToggle input{width:20px;height:20px;accent-color:var(--accent)}
+.brandGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.brandGrid label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-weight:800;color:var(--muted)}
+.brandGrid input,.brandGrid select{min-height:42px;width:100%}
+.brandGrid input[type=color]{padding:4px;cursor:pointer}
+.brandPreview{min-height:52px;border-radius:12px;border:1px solid var(--lineSoft);display:flex;align-items:center;gap:10px;padding:9px 11px;background:#10101a;overflow:hidden}
+.brandPreview .brandBug{flex:none;color:#fff;font-weight:900;border-radius:999px;padding:6px 11px;max-width:55%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brandPreview small{color:var(--muted);line-height:1.4}
+.tplPreviewSheet{max-width:680px}
+.tplStage{position:relative;margin:0 auto;width:min(100%,360px);border-radius:16px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.tplStageWords{position:absolute;left:8%;right:8%;top:9%;text-align:center;color:#fff;font-weight:900;font-size:clamp(19px,5vw,30px);line-height:1.15;text-shadow:0 3px 14px rgba(0,0,0,.6)}
+.tplStageScene{position:absolute;left:8%;right:8%;bottom:8%;text-align:center;color:#fff}
+.tplStageScene b{display:block;font-size:17px;text-shadow:0 2px 10px rgba(0,0,0,.65)}
+.tplStageScene small{display:block;margin-top:3px;color:rgba(255,255,255,.9);text-shadow:0 1px 7px rgba(0,0,0,.7)}
+.tplSceneBars{display:flex;gap:4px;margin:13px 0 8px}
+.tplSceneBars button{height:42px;min-height:42px;padding:4px 2px;border-radius:9px;background:#1b1830;color:var(--muted);font-size:10px;font-weight:800;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tplSceneBars button.on{background:var(--grad);color:#fff;border-color:transparent}
+.tplPreviewMeta{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;color:var(--muted);font-size:12px;font-weight:700}
+.tplPreviewControls{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.tplPreviewControls button{min-height:44px;font-weight:800}
+@media(max-width:520px){.tplTools{flex-direction:column}.tplSort{justify-content:space-between}.brandGrid{grid-template-columns:1fr}.tplPrev{min-height:104px}}
+@media (prefers-reduced-motion:reduce){.tplPrev .tplPlayhead{animation:none;left:50%}}
+
 /* Day 11 audio polish */
 .duckTile{background:linear-gradient(135deg,#ffb020,#ff4d8d)}
 .voiceTile{background:linear-gradient(135deg,#22d3ee,#7c5cff)}
@@ -560,3 +615,16 @@ kbd{background:#23233a;border:1px solid var(--line);border-bottom-width:3px;bord
 #timelineEmpty .ic{color:#55557a;flex:none}
 @media (max-width:420px){.feSteps{grid-template-columns:1fr}.feAlt button{flex-basis:100%}}
 @media (prefers-reduced-motion:reduce){.tabpage.on{animation:none}}
+
+/* Day 18 mobile grid hardening */
+#tplGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tplCard{min-width:0;overflow:hidden}
+.tplPrev{display:block}
+.tplActions{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+.tplActions button{min-width:0;padding-left:6px;padding-right:6px}
+.tplChips span{max-width:100%;overflow-wrap:anywhere}
+.tplMeta{overflow-wrap:anywhere}
+.brandGrid label{min-width:0}
+
+.tplPrev{width:min(100%,calc(190px * var(--tpl-ar,.5625)));margin-left:auto;margin-right:auto}
+.tplStage{width:min(100%,calc(54vh * var(--tpl-ar,.5625)))}

@@ -26,9 +26,50 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  log('preview renders colour+text pixels',px.bright>20&&px.avg>60,JSON.stringify(px));
 
  // Day 10: templates picker (desktop)
- log('template cards = 6',await page.$$eval('#tplGrid .tplCard',n=>n.length)===6);
+ log('template cards = 12',await page.$$eval('#tplGrid .tplCard',n=>n.length)===12);
  log('template themes = 4',await page.$$eval('#tplThemes [data-theme]',n=>n.length)===4);
- log('template previews have slot bars',await page.$$eval('#tplGrid .tplPrev .tplBars i',n=>n.length)>=20);
+ log('template previews have slot bars',await page.$$eval('#tplGrid .tplPrev .tplBars i',n=>n.length)>=45);
+ log('template categories = 7',await page.$$eval('#tplCats [data-cat]',n=>n.length)===7);
+ await page.click('#tplCats [data-cat="sell"]');await sleep(250);
+ log('sell category filters to 3',await page.$$eval('#tplGrid .tplCard',n=>n.length)===3);
+ await page.$eval('#tplSearch',i=>{i.value='unboxing';i.dispatchEvent(new Event('input',{bubbles:true}));});await sleep(250);
+ log('template search finds unboxing',await page.$$eval('#tplGrid .tplCard',n=>n.length)===1&&
+  await page.$eval('#tplGrid .tplCard b',n=>/Unboxing/.test(n.textContent)));
+ await page.$eval('#tplSearch',i=>{i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.click('#tplCats [data-cat="all"]');await sleep(250);
+ await page.select('#tplSort','shortest');await sleep(250);
+ log('shortest sort puts meme first',await page.$eval('#tplGrid .tplCard b',n=>/Meme/.test(n.textContent)));
+ await page.select('#tplSort','recommended');await sleep(200);
+ await page.evaluate(()=>document.querySelector('#tplGrid [data-fav="product-ad"]').click());await sleep(200);
+ await page.click('#tplCats [data-cat="favourites"]');await sleep(250);
+ log('favourite filter shows saved template',await page.$$eval('#tplGrid .tplCard',n=>n.length)===1);
+ await page.click('#tplCats [data-cat="all"]');await sleep(250);
+ await page.evaluate(()=>document.querySelector('#tplGrid [data-preview="how-to"]').scrollIntoView({block:'center'}));await sleep(350);
+ await page.click('#tplGrid [data-preview="how-to"]');await sleep(350);
+ log('storyboard preview opens with scenes',await page.evaluate(()=>
+  !document.getElementById('modal').hidden&&
+  document.querySelectorAll('#tplSceneBars [data-scene]').length===5&&
+  /The problem/.test(document.getElementById('tplStageScene').textContent)));
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-template-preview.png')});
+ await page.click('#tplPreviewNext');await sleep(200);
+ log('storyboard next scene',await page.evaluate(()=>
+  window.__cutlab.templates.state().preview.scene===1&&
+  /Step 1/.test(document.getElementById('tplStageScene').textContent)));
+ await page.click('#tplPreviewPlay');await sleep(1800);
+ log('storyboard plays forward',await page.evaluate(()=>
+  window.__cutlab.templates.state().preview.playing&&
+  window.__cutlab.templates.state().preview.scene===2));
+ await page.click('#tplPreviewPlay');await sleep(150);
+ await page.evaluate(()=>document.getElementById('modalClose').click());await sleep(200);
+ await page.evaluate(()=>document.getElementById('brandCard').scrollIntoView({block:'center'}));await sleep(350);
+ await page.$eval('#brandName',i=>{i.value='Bangees Labs';i.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.$eval('#brandHandle',i=>{i.value='@bangeeslabs';i.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.$eval('#brandTagline',i=>{i.value='Ideas into products';i.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.click('#brandEnabled');await sleep(300);
+ log('brand kit preview + count state',await page.evaluate(()=>
+  /@bangeeslabs/.test(document.getElementById('brandPreview').textContent)&&
+  /brand kit on/.test(document.getElementById('tplCount').textContent)&&
+  window.__cutlab.templates.state().brand.enabled));
  await page.evaluate(()=>document.getElementById('tplGrid').scrollIntoView({block:'start'}));await sleep(400);
  await page.screenshot({path:path.join(__dirname,'test-screenshot-templates.png')});
  await page.evaluate(()=>{document.getElementById('tabBody').scrollTop=0;window.scrollTo(0,0);});await sleep(250);
@@ -1156,6 +1197,9 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
    window.__cutlab.templates.slots().every(s=>!s.filled)));
  log('slot checklist rows = 4',await page.$$eval('#slotPanel .slotRow',n=>n.length)===4);
  log('template beat included',await page.evaluate(()=>window.__cutlab.project.audios.length===1));
+ log('brand kit applied to product template',await page.evaluate(()=>
+  window.__cutlab.project.brand&&window.__cutlab.project.brand.name==='Bangees Labs'&&
+  window.__cutlab.project.texts.some(t=>t.brand&&t.text==='@bangeeslabs')));
  await page.evaluate(()=>document.querySelector('#slotPanel .slotRow [data-slot]').scrollIntoView({block:'center'}));await sleep(400);
  const [chooser]=await Promise.all([page.waitForFileChooser({timeout:10000}),
   page.click('#slotPanel .slotRow [data-slot]')]);
@@ -1183,7 +1227,7 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
   window.__cutlab.project.captions.cues.length===4&&window.__cutlab.project.aspect==='9:16'));
  const emojiTpl=await page.evaluate(()=>{
   const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;const bad=[];
-  document.querySelectorAll('#tplGrid,#slotPanel,#myTplList,#tplThemes').forEach(root=>{
+  document.querySelectorAll('#tplGrid,#slotPanel,#myTplList,#tplThemes,#tplCats,#brandCard').forEach(root=>{
    const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
    while(n=w.nextNode())if(EMOJI.test(n.textContent))bad.push(n.textContent.trim().slice(0,40));});
   return bad;});
