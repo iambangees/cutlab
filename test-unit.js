@@ -1320,4 +1320,33 @@ ok('planSlotFill fills open slots in order, extras reported',
    p2.remainingAfter===1&&p3.used===0&&p3.extraFiles===3;})());
 
 
+/* Day 18.6: timeline layout */
+ok('timeline heights: compact/standard/roomy presets',
+ H.TIMELINE_HEIGHTS.length===3&&
+ H.timelineHeight('compact').scale<1&&
+ H.timelineHeight('standard').scale===1&&
+ H.timelineHeight('roomy').scale>1&&
+ H.timelineHeight('junk').id==='standard');
+ok('normalizeTimelineLayout defaults + junk-safe',
+ (()=>{const a=H.normalizeTimelineLayout(null),
+   b=H.normalizeTimelineLayout('nope'),
+   c=H.normalizeTimelineLayout({collapsed:'yes',scale:'big'});
+  return !a.collapsed&&a.preset==='standard'&&a.scale===1&&
+   b.scale===1&&c.collapsed&&c.scale===1;})());
+ok('normalizeTimelineLayout clamps scale, matches presets',
+ (()=>{const a=H.normalizeTimelineLayout({scale:99}),
+   b=H.normalizeTimelineLayout({scale:.01}),
+   c=H.normalizeTimelineLayout({preset:'roomy'}),
+   d=H.normalizeTimelineLayout({scale:1.12});
+  return a.scale===1.65&&a.preset==='custom'&&
+   b.scale===.62&&c.preset==='roomy'&&c.scale===1.3&&
+   d.preset==='custom'&&d.scale===1.12;})());
+ok('timelineScaleFromDrag up grows, down shrinks, clamped',
+ H.timelineScaleFromDrag(1,-130)===1.5&&
+ H.timelineScaleFromDrag(1,130)===.5+0.12&&
+ H.timelineScaleFromDrag(1.6,-999)===1.65&&
+ H.timelineScaleFromDrag(.7,999)===.62);
+ok('day18.6 icons exist',
+ ['chevronUp','panelBottom','grip'].every(n=>!!H.ICONS[n]));
+
 console.log(pass+'/'+(pass+fail)+' unit tests passed');process.exit(fail?1:0);

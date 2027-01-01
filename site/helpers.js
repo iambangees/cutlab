@@ -302,6 +302,9 @@ var ICONS={
  aspect:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M3 14h18" stroke-dasharray="2.5 3"/>',
  save:'<path d="M5 3.5h10.5L20 8v11.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-14A1.5 1.5 0 0 1 5.5 3.5Z" transform="translate(-.5,0)"/><path d="M8 3.5v5h7v-5M8 21v-7h8v7"/>',
  chevronDown:'<path d="m5.5 9.5 6.5 6.5 6.5-6.5"/>',
+ chevronUp:'<path d="m5.5 14.5 6.5-6.5 6.5 6.5"/>',
+ panelBottom:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 15h18"/><path d="m9.5 17.8 2.5-2 2.5 2"/>',
+ grip:'<path d="M7 8h10M7 12h10M7 16h10" stroke-width="2.2"/>',
  chevronLeft:'<path d="M14.5 5.5 8 12l6.5 6.5"/>',
  chevronRight:'<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5.2l3.4 2"/>',
@@ -2590,7 +2593,7 @@ var TOUR_STEPS=[
   body:'Add your video and photos in the Media tab, or start from a template with the pacing and text already placed — just swap your clips into the labelled slots.'},
  {id:'timeline',icon:'layers',tab:null,target:'#timelineWrap',
   title:'The timeline is your story',
-  body:'Drag clips to reorder, drag their edges to trim, tap Split at the playhead to cut. Text, captions, overlay and audio each get their own track.'},
+  body:'Drag clips to reorder, drag their edges to trim, tap Split at the playhead to cut. Need a bigger stage? Minimise the timeline (or press T) and it tucks into a mini strip.'},
  {id:'tools',icon:'wand',tab:'tools',target:'#tabs',
   title:'Tools do the tedious parts',
   body:'Auto-captions on your device, silence removal, beat markers, and transcript editing — delete words and the video cuts itself.'},
@@ -2677,6 +2680,35 @@ function planSlotFill(slots,fileCount){
  return{slotIds:open.slice(0,take).map(function(s){return s.id;}),
   used:take,extraFiles:Math.max(0,(fileCount||0)-open.length),
   remainingAfter:open.length-take};}
+
+/* ---- Day 18.6: timeline layout (minimise + height) ----
+   Pure preference state: the timeline can collapse to a mini strip
+   so the stage/inspector take the room, and its track height has
+   presets plus a dragged custom scale. Normalising here means a
+   stale or hand-edited stored value can never break the shell. */
+var TIMELINE_HEIGHTS=[
+ {id:'compact',name:'Compact',scale:.76},
+ {id:'standard',name:'Standard',scale:1},
+ {id:'roomy',name:'Roomy',scale:1.3}];
+function timelineHeight(id){
+ for(var i=0;i<TIMELINE_HEIGHTS.length;i++)
+  if(TIMELINE_HEIGHTS[i].id===id)return TIMELINE_HEIGHTS[i];
+ return TIMELINE_HEIGHTS[1];}
+function normalizeTimelineLayout(raw){
+ var o=(raw&&typeof raw==='object')?raw:{};
+ var preset=timelineHeight(o.preset).id;
+ var scale=(typeof o.scale==='number'&&isFinite(o.scale))?
+  clamp(o.scale,.62,1.65):timelineHeight(preset).scale;
+ /* A scale that matches a preset reports as that preset, so the
+    picker never shows Custom for a value the user picked there. */
+ var match=TIMELINE_HEIGHTS.filter(function(h){
+  return Math.abs(h.scale-scale)<.015;})[0];
+ return{collapsed:!!o.collapsed,
+  preset:match?match.id:'custom',
+  scale:Math.round(scale*1000)/1000};}
+function timelineScaleFromDrag(startScale,dy){
+ /* Dragging the handle up (negative dy) grows the timeline. */
+ return clamp((startScale||1)-(dy||0)/260,.62,1.65);}
 
 /* ---- project backup file (.cutlab.json) ----
    One JSON file: the project plus every media blob as base64, so
@@ -3383,6 +3415,9 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  TOUR_STEPS:TOUR_STEPS,FIRST_EDIT_PATHS:FIRST_EDIT_PATHS,
  firstEditPath:firstEditPath,firstEditState:firstEditState,
  planSlotFill:planSlotFill,
+ TIMELINE_HEIGHTS:TIMELINE_HEIGHTS,timelineHeight:timelineHeight,
+ normalizeTimelineLayout:normalizeTimelineLayout,
+ timelineScaleFromDrag:timelineScaleFromDrag,
  PROJECT_FILE_VERSION:PROJECT_FILE_VERSION,
  projectMediaIds:projectMediaIds,buildProjectFile:buildProjectFile,
  base64ByteLength:base64ByteLength,

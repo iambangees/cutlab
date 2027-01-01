@@ -236,15 +236,36 @@
   </div>
  </section>
 
- <section id="timelineWrap">
+ <section id="timelineWrap" aria-label="Timeline">
+  <div id="tlDragHandle" role="separator" aria-orientation="horizontal" tabindex="0"
+   aria-label="Resize timeline. Drag up or down, arrow keys adjust height, Enter minimises or restores."
+   title="Drag to resize the timeline · double-click to minimise / restore">
+   <span class="tlGrip" data-icon="grip" data-icon-size="18"></span></div>
   <div id="tlTools">
    <button id="splitBtn" title="Split clip at playhead (S)"><span data-icon="scissors" data-icon-size="17"></span> Split</button>
    <button id="dupBtn" title="Duplicate selection (D)"><span data-icon="copy" data-icon-size="17"></span> Duplicate</button>
    <button id="delBtn" title="Delete selection (Delete)"><span data-icon="trash" data-icon-size="17"></span> Delete</button>
    <div class="spacer"></div>
+   <label class="tlHeightPick" title="Timeline height"><span data-icon="panelBottom" data-icon-size="16"></span>
+    <select id="tlHeightSel" aria-label="Timeline height">
+     <option value="compact">Compact</option>
+     <option value="standard" selected>Standard</option>
+     <option value="roomy">Roomy</option>
+     <option value="custom">Custom</option>
+    </select></label>
    <button id="zoomOut" class="iconBtn" title="Zoom timeline out" aria-label="Zoom timeline out"><span data-icon="zoomOut"></span></button>
    <span class="mini tlLabel"><span data-icon="layers" data-icon-size="15"></span> Timeline</span>
    <button id="zoomIn" class="iconBtn" title="Zoom timeline in" aria-label="Zoom timeline in"><span data-icon="zoomIn"></span></button>
+   <button id="tlToggleBtn" aria-expanded="true" aria-controls="timelineScroll miniTimeline"
+    title="Minimise timeline for a bigger stage (T)"><span data-icon="chevronDown" data-icon-size="17"></span><span id="tlToggleLabel">Minimise</span></button>
+  </div>
+  <div id="miniTimeline" hidden>
+   <span class="miniTime" id="miniTime">0:00.0 / 0:00.0</span>
+   <div id="miniTrack" role="slider" tabindex="0" aria-label="Mini timeline. Click or use arrow keys to seek."
+    aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+    <div id="miniSegments"></div><div id="miniPlayhead"></div>
+   </div>
+   <span class="miniHint">Timeline minimised — stage has the room</span>
   </div>
   <div id="timelineEmpty" hidden></div>
   <div id="timelineScroll"><div id="timeline">

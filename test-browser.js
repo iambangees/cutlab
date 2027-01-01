@@ -1809,6 +1809,131 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.screenshot({path:path.join(__dirname,'test-screenshot-dashboard-mobile.png')});
  await page.setViewport({width:1280,height:900});await sleep(300);
 
+ /* Day 18.6: minimise timeline, stage/inspector take the room */
+ await page.setViewport({width:1280,height:900});await sleep(500);
+ await page.evaluate(()=>{localStorage.removeItem('cutlab-timeline-layout');
+  window.__cutlab.timelineLayout.setCollapsed(false,false);
+  document.getElementById('tlHeightSel').value='standard';
+  document.getElementById('tlHeightSel').dispatchEvent(new Event('change'));
+  window.scrollTo(0,0);});
+ await sleep(550);
+ const tlBefore=await page.evaluate(()=>{
+  const r=id=>document.getElementById(id).getBoundingClientRect();
+  return{stage:r('stageWrap').height,preview:r('preview').height,
+   insp:r('tabBody').height,tl:r('timelineWrap').height,
+   track:r('trackMain').height,
+   state:window.__cutlab.timelineLayout.state()};});
+ await page.evaluate(()=>document.getElementById('tlToggleBtn').click());
+ await sleep(600);
+ const tlAfter=await page.evaluate(()=>{
+  const r=id=>document.getElementById(id).getBoundingClientRect();
+  return{stage:r('stageWrap').height,preview:r('preview').height,
+   insp:r('tabBody').height,tl:r('timelineWrap').height,
+   mini:!document.getElementById('miniTimeline').hidden,
+   scrollHidden:getComputedStyle(document.getElementById('timelineScroll')).display==='none',
+   segs:document.querySelectorAll('.miniSeg').length,
+   expanded:document.getElementById('tlToggleBtn').getAttribute('aria-expanded'),
+   label:document.getElementById('tlToggleLabel').textContent,
+   stored:JSON.parse(localStorage.getItem('cutlab-timeline-layout')),
+   state:window.__cutlab.timelineLayout.state()};});
+ log('timeline minimised: mini strip shows, tracks hide',
+  tlAfter.mini&&tlAfter.scrollHidden&&tlAfter.segs===3&&
+  tlAfter.expanded==='false'&&/Show timeline/.test(tlAfter.label)&&
+  tlAfter.state.collapsed&&tlAfter.stored.collapsed,
+  JSON.stringify(tlAfter.state));
+ log('timeline minimised: stage, preview and inspector grow',
+  tlAfter.tl<tlBefore.tl-100&&tlAfter.stage>tlBefore.stage+100&&
+  tlAfter.preview>tlBefore.preview+60&&tlAfter.insp>tlBefore.insp+100,
+  'tl '+Math.round(tlBefore.tl)+'->'+Math.round(tlAfter.tl)+
+  ' stage '+Math.round(tlBefore.stage)+'->'+Math.round(tlAfter.stage)+
+  ' preview '+Math.round(tlBefore.preview)+'->'+Math.round(tlAfter.preview));
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-dashboard-collapsed.png')});
+ /* Mini strip seeks */
+ const miniBox=await page.evaluate(()=>{
+  const b=document.getElementById('miniTrack').getBoundingClientRect();
+  return{x:b.left,y:b.top,width:b.width,height:b.height};});
+ await page.mouse.click(miniBox.x+miniBox.width*.75,miniBox.y+miniBox.height/2);
+ await sleep(250);
+ const miniSeek=await page.evaluate(()=>({t:window.__cutlab.playhead,
+  label:document.getElementById('miniTime').textContent,
+  ph:document.getElementById('miniPlayhead').style.left}));
+ log('mini timeline click seeks with playhead + time',
+  Math.abs(miniSeek.t-6.75)<.35&&/0:06/.test(miniSeek.label)&&
+  parseFloat(miniSeek.ph)>70,JSON.stringify(miniSeek));
+ /* Persistence across reload, then T restores */
+ await page.reload({waitUntil:'networkidle2'});await sleep(900);
+ const persisted=await page.evaluate(()=>({
+  collapsed:document.body.classList.contains('tl-collapsed'),
+  state:window.__cutlab.timelineLayout.state()}));
+ log('timeline layout persists across reload',
+  persisted.collapsed&&persisted.state.collapsed,JSON.stringify(persisted.state));
+ await page.evaluate(()=>document.body.focus());
+ await page.keyboard.press('t');await sleep(550);
+ log('T shortcut restores the timeline',
+  await page.evaluate(()=>!document.body.classList.contains('tl-collapsed')&&
+   document.getElementById('tlToggleBtn').getAttribute('aria-expanded')==='true'));
+ /* Height presets + drag handle */
+ const presetH=await page.evaluate(async()=>{
+  const sel=document.getElementById('tlHeightSel'),out={};
+  for(const v of ['compact','standard','roomy']){
+   sel.value=v;sel.dispatchEvent(new Event('change'));
+   await new Promise(r=>setTimeout(r,420));
+   out[v]=document.getElementById('trackMain').getBoundingClientRect().height;}
+  return out;});
+ log('timeline height presets compact < standard < roomy',
+  presetH.compact<presetH.standard-6&&presetH.roomy>presetH.standard+8,
+  JSON.stringify(presetH));
+ await page.evaluate(()=>{const sel=document.getElementById('tlHeightSel');
+  sel.value='standard';sel.dispatchEvent(new Event('change'));});
+ await sleep(450);
+ const handleBox=await page.evaluate(()=>{
+  const b=document.getElementById('tlDragHandle').getBoundingClientRect();
+  return{x:b.left+b.width/2,y:b.top+b.height/2};});
+ await page.mouse.move(handleBox.x,handleBox.y);
+ await page.mouse.down();
+ await page.mouse.move(handleBox.x,handleBox.y-70,{steps:8});
+ await page.mouse.up();await sleep(450);
+ const dragged=await page.evaluate(()=>({
+  state:window.__cutlab.timelineLayout.state(),
+  track:document.getElementById('trackMain').getBoundingClientRect().height,
+  sel:document.getElementById('tlHeightSel').value}));
+ log('drag handle grows timeline to a custom height',
+  dragged.state.scale>1.15&&dragged.sel==='custom'&&
+  dragged.track>presetH.standard+6,JSON.stringify(dragged));
+ const tlEmoji=await page.evaluate(()=>{
+  const EMOJI=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+  return EMOJI.test(document.getElementById('timelineWrap').textContent);});
+ log('no emoji in timeline chrome',!tlEmoji);
+ /* Mobile: collapsed stage grows, nothing overflows */
+ await page.evaluate(()=>{const sel=document.getElementById('tlHeightSel');
+  sel.value='standard';sel.dispatchEvent(new Event('change'));});
+ await page.setViewport({width:360,height:740});await sleep(600);
+ await page.evaluate(()=>window.scrollTo(0,0));await sleep(250);
+ const mobBefore=await page.evaluate(()=>({
+  stage:document.getElementById('stage').getBoundingClientRect().height,
+  preview:document.getElementById('preview').getBoundingClientRect().height}));
+ await page.evaluate(()=>document.getElementById('tlToggleBtn').click());
+ await sleep(650);await page.evaluate(()=>window.scrollTo(0,0));await sleep(200);
+ const mobAfter=await page.evaluate(()=>({
+  stage:document.getElementById('stage').getBoundingClientRect().height,
+  preview:document.getElementById('preview').getBoundingClientRect().height,
+  mini:!document.getElementById('miniTimeline').hidden,
+  noOverflow:document.documentElement.scrollWidth<=
+   document.documentElement.clientWidth+1}));
+ log('mobile minimised: stage + preview grow, no overflow',
+  mobAfter.mini&&mobAfter.noOverflow&&
+  mobAfter.stage>mobBefore.stage+50&&mobAfter.preview>mobBefore.preview+30,
+  'stage '+Math.round(mobBefore.stage)+'->'+Math.round(mobAfter.stage)+
+  ' preview '+Math.round(mobBefore.preview)+'->'+Math.round(mobAfter.preview));
+ await page.evaluate(()=>{document.getElementById('toast').hidden=true;});
+ await page.screenshot({path:path.join(__dirname,
+  'test-screenshot-dashboard-mobile-collapsed.png')});
+ await page.evaluate(()=>{window.__cutlab.timelineLayout.setCollapsed(false,false);
+  const sel=document.getElementById('tlHeightSel');
+  sel.value='standard';sel.dispatchEvent(new Event('change'));});
+ await page.setViewport({width:1280,height:900});await sleep(400);
+
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

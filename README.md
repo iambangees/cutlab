@@ -3,7 +3,7 @@
 A CapCut-style video editor by Bangees — free/open-source browser tech only, no server, no watermark.
 Live: https://iambangees.github.io/cutlab/
 
-**Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
+**Core loop:** import video/photo/audio → multi-track timeline (trim, split, duplicate, reorder, zoom, scrub — and minimise it with the button or `T` when you want a bigger stage; Compact/Standard/Roomy heights or drag its grip) → filters, speed, transitions, animated text, stickers, music with waveform + fades → export MP4 (where the browser supports it) or WebM via platform presets.
 
 ## Project safety & performance
 
