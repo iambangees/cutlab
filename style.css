@@ -733,3 +733,82 @@ footer .note{margin:0}
 @media(prefers-reduced-motion:reduce){
  #stageWrap:before,.ctxDot{animation:none}
 }
+
+/* Day 18.6: minimise the timeline, give the dashboard the room.
+   The timeline is a guest in the shell, not the landlord: collapse
+   it to a seekable mini strip, or drag/preset its height. Stage and
+   inspector are in the flexible grid row, so they grow for free. */
+#timelineWrap{--tl-main:44px;--tl-slim:28px;--tl-ruler:20px;
+ position:relative;padding-top:16px;transition:padding .3s ease,border-color .2s}
+#timelineWrap:hover{border-color:#34345a}
+#tlDragHandle{position:absolute;top:-1px;left:50%;transform:translateX(-50%);z-index:6;
+ width:96px;height:18px;display:grid;place-items:center;border-radius:0 0 12px 12px;
+ background:linear-gradient(180deg,#26204a,#171726);border:1px solid var(--lineSoft);border-top:0;
+ color:#9a9ab0;cursor:ns-resize;touch-action:none;user-select:none;
+ transition:color .15s,background .15s,width .2s}
+#tlDragHandle:hover,#tlDragHandle:focus-visible{color:#fff;width:128px;
+ background:linear-gradient(180deg,#372b6e,#1e1a33)}
+#tlDragHandle.dragging{color:#fff;background:var(--grad)}
+.tlGrip{pointer-events:none;line-height:0}
+.track{height:var(--tl-main);transition:height .25s ease}
+.track.slim{height:var(--tl-slim)}
+#ruler{height:var(--tl-ruler);transition:height .25s ease}
+.beatMarker{top:var(--tl-ruler)}
+.tlHeightPick{display:inline-flex;align-items:center;gap:6px;color:var(--muted);
+ padding:0 4px 0 9px;border:1px solid var(--lineSoft);border-radius:10px;background:#14141f}
+.tlHeightPick select{min-height:38px;padding:6px 7px;border:0;background:transparent;font-size:12.5px;font-weight:700}
+.tlHeightPick select:focus{box-shadow:none}
+#tlToggleBtn{font-weight:800;border-color:rgba(255,77,141,.45);
+ background:linear-gradient(160deg,rgba(124,92,255,.28),rgba(255,77,141,.2))}
+#tlToggleBtn:hover{border-color:var(--accent2)}
+#miniTimeline{display:flex;align-items:center;gap:12px;padding:7px 4px 3px}
+.miniTime{flex:none;font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:700;color:#d8d8ea;white-space:nowrap}
+.miniHint{flex:none;font-size:11.5px;color:var(--faint);white-space:nowrap}
+#miniTrack{position:relative;flex:1;min-width:60px;height:30px;border-radius:10px;cursor:pointer;
+ background:linear-gradient(180deg,#17172a,#10101c);border:1px solid var(--lineSoft);overflow:hidden}
+#miniTrack:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+#miniSegments{position:absolute;inset:5px;display:flex;gap:3px}
+.miniSeg{flex:0 0 auto;min-width:5px;border-radius:6px;opacity:.92;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
+.miniSeg.empty{flex:1;background:repeating-linear-gradient(45deg,#1c1c2e 0 8px,#151524 8px 16px)}
+#miniPlayhead{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;border-radius:3px;
+ background:var(--accent2);box-shadow:0 0 10px rgba(255,77,141,.9);pointer-events:none;z-index:2}
+#miniPlayhead:before{content:'';position:absolute;top:0;left:50%;transform:translateX(-50%);
+ border:5px solid transparent;border-top:7px solid var(--accent2)}
+body.tl-collapsed #timelineScroll,body.tl-collapsed #timelineEmpty{display:none!important}
+body.tl-collapsed #splitBtn,body.tl-collapsed #dupBtn,body.tl-collapsed #delBtn,
+body.tl-collapsed #zoomIn,body.tl-collapsed #zoomOut,body.tl-collapsed .tlHeightPick{display:none}
+body.tl-collapsed #timelineWrap{padding-bottom:9px}
+body.tl-collapsed #tlTools{margin-bottom:2px}
+/* Preview sizes from the stage itself (container units), so when the
+   timeline shrinks the picture actually grows instead of sitting in
+   newly-empty space. Fallback formula stays for older browsers. */
+#stage{container-type:size}
+#preview{transition:width .35s ease}
+@media(min-width:821px){
+ #preview{width:min(100%,760px,calc(max(180px,100dvh - 545px)*var(--preview-ar,.5625)))}
+ #preview{width:min(96cqw,760px,calc(97cqh*var(--preview-ar,.5625)))}
+ #stageWrap{box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 22px 50px rgba(0,0,0,.35)}
+ #tabBody{box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+}
+@media(max-width:820px){
+ #preview{width:min(100%,calc(min(50dvh,560px)*var(--preview-ar,.5625)))}
+ #preview{width:min(96cqw,calc(97cqh*var(--preview-ar,.5625)))}
+ #stage{transition:height .35s ease}
+ body.tl-collapsed #stage{height:min(59dvh,720px)}
+ .miniHint{display:none}
+ #tlTools{gap:6px}
+ .tlHeightPick{order:5}
+ #tlToggleBtn{order:6;margin-left:auto}
+}
+@media(max-width:480px){
+ .tlHeightPick{padding-left:7px}
+ .tlHeightPick select{font-size:12px;padding:6px 4px}
+ #tlToggleLabel{display:none}
+ #tlToggleBtn{flex:0 0 44px;padding:8px}
+ .miniTime{font-size:11.5px}
+ #miniTimeline{gap:8px}
+}
+@media(prefers-reduced-motion:reduce){
+ #preview,#stage,.track,#ruler,#timelineWrap{transition:none}
+}

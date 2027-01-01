@@ -1312,6 +1312,7 @@ function render(t,skipDom){
  if(!skipDom&&trackUI.point&&Math.abs(t-trackUI.point.t)<.06)
   drawTrackMarkerAt(trackUI.point.x,trackUI.point.y);
  if(!skipDom){$('#timeLabel').textContent=H.fmtTime(t)+' / '+H.fmtTime(total());
+  updateMiniPlayhead(t);
   const ph=$('#playhead');if(ph)ph.style.left=(TL_GUTTER+t*pxPerSec)+'px';
   $('#stageHint').style.display=project.clips.length?'none':'flex';
   updateTranscriptActive(t);updateKfPlayhead();}}
@@ -1474,7 +1475,7 @@ function renderTimeline(){
   for(const m of marks){const d=document.createElement('div');
    d.className='beatMarker'+(m.down?' down':'');
    d.style.left=(TL_GUTTER+m.t*pxPerSec)+'px';tl.appendChild(d);}}
- render(playhead);}
+ renderMiniTimeline();render(playhead);}
 const waveCache={};
 async function drawWave(cv,a){const key=a.id+':'+(a.offset||0)+':'+a.dur;
  if(waveCache[key]){paintWave(cv,waveCache[key]);return;}
@@ -1538,6 +1539,116 @@ $('#ruler').addEventListener('pointerdown',e=>{pause();
  window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);});
 $('#zoomIn').onclick=()=>{pxPerSec=H.clamp(pxPerSec*1.3,14,140);renderTimeline();};
 $('#zoomOut').onclick=()=>{pxPerSec=H.clamp(pxPerSec/1.3,14,140);renderTimeline();};
+
+/* ---------- Day 18.6: timeline layout ----------
+   Minimise to a mini strip (stage/inspector take the room), height
+   presets, and a drag handle for a custom height. Persisted per
+   device; T toggles from anywhere in the editor. */
+let tlLayout=H.normalizeTimelineLayout(null);
+try{tlLayout=H.normalizeTimelineLayout(
+ JSON.parse(localStorage.getItem('cutlab-timeline-layout')||'null'));}catch(e){}
+function saveTlLayout(){try{localStorage.setItem(
+ 'cutlab-timeline-layout',JSON.stringify(tlLayout));}catch(e){}}
+function applyTlLayout(announce){
+ tlLayout=H.normalizeTimelineLayout(tlLayout);
+ const wrap=$('#timelineWrap');
+ document.body.classList.toggle('tl-collapsed',tlLayout.collapsed);
+ wrap.style.setProperty('--tl-main',Math.round(44*tlLayout.scale)+'px');
+ wrap.style.setProperty('--tl-slim',Math.round(28*tlLayout.scale)+'px');
+ wrap.style.setProperty('--tl-ruler',Math.round(20*Math.min(1.25,tlLayout.scale))+'px');
+ const btn=$('#tlToggleBtn');
+ btn.setAttribute('aria-expanded',String(!tlLayout.collapsed));
+ btn.title=tlLayout.collapsed?'Show the full timeline (T)':
+  'Minimise timeline for a bigger stage (T)';
+ btn.innerHTML=I(tlLayout.collapsed?'chevronUp':'chevronDown',17)+
+  '<span id="tlToggleLabel">'+(tlLayout.collapsed?'Show timeline':'Minimise')+'</span>';
+ $('#miniTimeline').hidden=!tlLayout.collapsed;
+ const selEl=$('#tlHeightSel');if(selEl)selEl.value=tlLayout.preset;
+ const handle=$('#tlDragHandle');
+ handle.setAttribute('aria-valuetext',
+  (tlLayout.collapsed?'Timeline minimised. ':
+   'Timeline height '+Math.round(tlLayout.scale*100)+' percent. ')+
+  'Drag or arrow keys resize, Enter minimises or restores.');
+ saveTlLayout();renderMiniTimeline();if(project)render(playhead);
+ if(announce)toast(tlLayout.collapsed?
+  'Timeline minimised — stage has the room. Press T to bring it back':
+  'Timeline back','panelBottom');}
+function setTlCollapsed(collapsed,announce){
+ tlLayout.collapsed=!!collapsed;applyTlLayout(announce);}
+function renderMiniTimeline(){
+ const box=$('#miniSegments');if(!box||!project)return;
+ const dur=total();
+ box.innerHTML=project.clips.length?project.clips.map(c=>{
+  const hue=c.hue!=null?c.hue:265;
+  return '<span class="miniSeg" title="" style="flex-grow:'+
+   Math.max(.08,H.clipDur(c))+';background:linear-gradient(135deg,hsl('+
+   hue+',85%,55%),hsl('+((hue+70)%360)+',85%,35%))"></span>';}).join(''):
+  '<span class="miniSeg empty"></span>';
+ [...box.children].forEach((n,i)=>{if(project.clips[i])
+  n.title=project.clips[i].name;});
+ updateMiniPlayhead(playhead,dur);}
+function updateMiniPlayhead(t,dur){
+ if(!project)return;
+ dur=dur==null?total():dur;
+ const ph=$('#miniPlayhead'),label=$('#miniTime'),track=$('#miniTrack');
+ if(ph)ph.style.left=(dur>0?H.clamp(t/dur,0,1)*100:0)+'%';
+ if(label)label.textContent=H.fmtTime(t)+' / '+H.fmtTime(dur);
+ if(track){track.setAttribute('aria-valuemax',dur.toFixed(1));
+  track.setAttribute('aria-valuenow',t.toFixed(1));
+  track.setAttribute('aria-valuetext',H.fmtTime(t)+' of '+H.fmtTime(dur));}}
+$('#tlToggleBtn').onclick=()=>setTlCollapsed(!tlLayout.collapsed,true);
+$('#tlHeightSel').onchange=e=>{
+ if(e.target.value==='custom')return;
+ tlLayout.preset=e.target.value;
+ tlLayout.scale=H.timelineHeight(e.target.value).scale;
+ tlLayout.collapsed=false;applyTlLayout(false);};
+(function initTlDrag(){
+ const handle=$('#tlDragHandle');let drag=null;
+ handle.addEventListener('pointerdown',e=>{
+  drag={y:e.clientY,scale:tlLayout.scale,collapsed:tlLayout.collapsed,moved:false};
+  handle.classList.add('dragging');handle.setPointerCapture(e.pointerId);
+  e.preventDefault();});
+ handle.addEventListener('pointermove',e=>{
+  if(!drag)return;const dy=e.clientY-drag.y;
+  if(Math.abs(dy)>4)drag.moved=true;
+  if(drag.collapsed&&dy<-24){tlLayout.collapsed=false;}
+  if(!tlLayout.collapsed){
+   tlLayout.scale=H.timelineScaleFromDrag(drag.scale,dy);
+   /* Dragging well past the smallest height tucks it away. */
+   if(dy>150&&tlLayout.scale<=.65)tlLayout.collapsed=true;}
+  applyTlLayout(false);});
+ const end=()=>{if(!drag)return;drag=null;
+  handle.classList.remove('dragging');applyTlLayout(false);};
+ handle.addEventListener('pointerup',end);
+ handle.addEventListener('pointercancel',end);
+ handle.addEventListener('dblclick',e=>{e.preventDefault();
+  setTlCollapsed(!tlLayout.collapsed,true);});
+ handle.addEventListener('keydown',e=>{
+  if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+   e.preventDefault();tlLayout.collapsed=false;
+   tlLayout.scale=H.clamp(tlLayout.scale+(e.key==='ArrowUp'?.08:-.08),.62,1.65);
+   applyTlLayout(false);}
+  else if(e.key==='Enter'||e.key===' '){
+   e.preventDefault();setTlCollapsed(!tlLayout.collapsed,true);}
+  else if(e.key==='Home'){e.preventDefault();
+   tlLayout.scale=1;tlLayout.collapsed=false;applyTlLayout(false);}});})();
+(function initMiniSeek(){
+ const track=$('#miniTrack');
+ const seek=e=>{const r=track.getBoundingClientRect();
+  pause();playhead=H.clamp((e.clientX-r.left)/Math.max(1,r.width),0,1)*total();
+  render(playhead);syncMedia(playhead,false);};
+ track.addEventListener('pointerdown',e=>{seek(e);
+  const mv=ev=>seek(ev);
+  const up=()=>{window.removeEventListener('pointermove',mv);
+   window.removeEventListener('pointerup',up);};
+  window.addEventListener('pointermove',mv);
+  window.addEventListener('pointerup',up);});
+ track.addEventListener('keydown',e=>{
+  if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+  e.preventDefault();pause();
+  playhead=H.clamp(playhead+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?5:1),0,total());
+  render(playhead);syncMedia(playhead,false);});})();
+applyTlLayout(false);
 
 /* ---------- editing actions ---------- */
 function selClip(){return project.clips.find(c=>c.id===sel.id);}
@@ -5374,6 +5485,7 @@ $('#keysBtn').onclick=()=>openModal('Keyboard shortcuts',
  '<span><kbd>Space</kbd></span><span>Play / pause</span>'+
  '<span><kbd>S</kbd></span><span>Split clip at playhead</span>'+
  '<span><kbd>D</kbd></span><span>Duplicate selection</span>'+
+ '<span><kbd>T</kbd></span><span>Minimise / show timeline</span>'+
  '<span><kbd>Delete</kbd></span><span>Delete selection</span>'+
  '<span><kbd>←</kbd> <kbd>→</kbd></span><span>Seek 1s (Shift = 5s)</span>'+
  '<span><kbd>Ctrl+Z</kbd></span><span>Undo</span>'+
@@ -5384,6 +5496,8 @@ document.addEventListener('keydown',e=>{
  if(e.code==='Space'){e.preventDefault();playing?pause():play();}
  else if(e.key==='s'||e.key==='S')$('#splitBtn').click();
  else if(e.key==='d'||e.key==='D')$('#dupBtn').click();
+ else if((e.key==='t'||e.key==='T')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)
+  setTlCollapsed(!tlLayout.collapsed,true);
  else if(e.key==='Delete'||e.key==='Backspace')$('#delBtn').click();
  else if(e.key==='ArrowLeft'){pause();playhead=H.clamp(playhead-(e.shiftKey?5:1),0,total());render(playhead);syncMedia(playhead,false);}
  else if(e.key==='ArrowRight'){pause();playhead=H.clamp(playhead+(e.shiftKey?5:1),0,total());render(playhead);syncMedia(playhead,false);}
@@ -5436,6 +5550,8 @@ document.addEventListener('keydown',e=>{
    preview:tplPreviewState?{id:tplPreviewState.id,scene:tplPreviewState.scene,
    playing:tplPreviewState.playing}:null})},
   firstEdit:{state:()=>H.firstEditState(project),render:renderFirstEdit},
+  timelineLayout:{state:()=>({...tlLayout}),
+   setCollapsed:setTlCollapsed,apply:applyTlLayout},
   audio:{analyseDuck,addSfx,previewSfx,makeSfxBlob,normalizeTarget,polishTarget,fx:audioFx},
   speed:{panel:speedPanelHtml,bind:bindSpeedPanel,buildMix:buildAudioMix,setBlob:blobSet},
  colour:{render:renderColourPanel,bakedFor:bakedFor,
