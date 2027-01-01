@@ -390,7 +390,13 @@ var ICONS={
  face:'<circle cx="12" cy="12" r="8.6"/><path d="M8.8 10.2h.01M15.2 10.2h.01" stroke-width="2.7"/><path d="M8.6 14.6a4.6 4.6 0 0 0 6.8 0"/>',
  anchor:'<circle cx="12" cy="5.2" r="2.4"/><path d="M12 7.6V20M5 12.5H3.2a9 9 0 0 0 17.6 0H19M8.6 10.4H15.4"/>',
  reframe:'<path d="M8.5 3.5h7v17h-7z" stroke-dasharray="3 2.6"/><circle cx="12" cy="9" r="2.3"/><path d="M8.6 16.4a3.7 3.7 0 0 1 6.8 0"/><path d="M3.5 7.5h3M3.5 16.5h3M17.5 7.5h3M17.5 16.5h3"/>',
- focus:'<path d="M4 8V5.2A1.2 1.2 0 0 1 5.2 4H8M16 4h2.8A1.2 1.2 0 0 1 20 5.2V8M20 16v2.8a1.2 1.2 0 0 1-1.2 1.2H16M8 20H5.2A1.2 1.2 0 0 1 4 18.8V16"/><circle cx="12" cy="12" r="2.2"/>'
+ focus:'<path d="M4 8V5.2A1.2 1.2 0 0 1 5.2 4H8M16 4h2.8A1.2 1.2 0 0 1 20 5.2V8M20 16v2.8a1.2 1.2 0 0 1-1.2 1.2H16M8 20H5.2A1.2 1.2 0 0 1 4 18.8V16"/><circle cx="12" cy="12" r="2.2"/>',
+ grid:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',
+ bookmark:'<path d="M6.5 3.5h11V21L12 16.8 6.5 21Z"/>',
+ package:'<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.2l8 4.6"/>',
+ calendar:'<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h.01M12 14h.01M16.5 14h.01M7.5 17.5h.01M12 17.5h.01" stroke-width="2.5"/>',
+ book:'<path d="M5 3.5h13.5v17H5Z"/><path d="M5 3.5A1.5 1.5 0 0 0 3.5 5v14A1.5 1.5 0 0 0 5 20.5M8.5 8h6M8.5 11.5h4"/>',
+ award:'<circle cx="12" cy="9" r="5.5"/><path d="m8.8 13.5-1.6 7 4.8-2.7 4.8 2.7-1.6-7"/><path d="m9.8 9 1.6 1.6 3-3.2"/>'
 };
 function icon(name,size,cls){var body=ICONS[name]||ICONS.info;size=size||20;
  return '<svg class="ic'+(cls?' '+cls:'')+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+body+'</svg>';}
@@ -1636,7 +1642,7 @@ var TEMPLATE_THEMES=[
 function templateTheme(id){for(var i=0;i<TEMPLATE_THEMES.length;i++)
  if(TEMPLATE_THEMES[i].id===id)return TEMPLATE_THEMES[i];return TEMPLATE_THEMES[0];}
 var TEMPLATES=[
- {id:'talking-head',name:'Talking Head',icon:'mic',aspect:'9:16',music:false,
+ {id:'talking-head',category:'creator',level:'Easy',bestFor:'Advice, stories, lessons',keywords:'talking head advice story lesson creator hook captions',name:'Talking Head',icon:'mic',aspect:'9:16',music:false,
   tagline:'Hook, point, proof, call to action — for advice and story videos.',
   slots:[
    {label:'Hook',hint:'Your strongest line, face to camera',dur:3,hue:265,transition:'crossfade'},
@@ -1653,7 +1659,7 @@ var TEMPLATES=[
    {slot:1,text:'Here is the main point, in one breath'},
    {slot:2,text:'And here is the proof it works'},
    {slot:3,text:'Follow for part two'}]},
- {id:'product-ad',name:'Product Ad',icon:'tag',aspect:'9:16',music:true,
+ {id:'product-ad',category:'sell',level:'Easy',bestFor:'WhatsApp + TikTok selling',keywords:'product ad sell shop whatsapp tiktok offer price',name:'Product Ad',icon:'tag',aspect:'9:16',music:true,
   tagline:'Hero shot to offer in 12 seconds. Built for selling on WhatsApp and TikTok.',
   slots:[
    {label:'Hero shot',hint:'The product, best angle, good light',dur:2.5,hue:18,preset:'vivid',transition:'zoom'},
@@ -1666,7 +1672,7 @@ var TEMPLATES=[
    {text:'Quality you can feel',slot:2,at:.2,dur:3,x:.5,y:.15,size:46,style:'pill-label'},
    {text:'DM to order — we deliver',slot:3,at:.2,dur:2.7,x:.5,y:.8,size:48,style:'shadow-pop',accent:true}],
   sticker:{shape:'burst',slot:3,at:.3,dur:2.4,x:.84,y:.18,size:104}},
- {id:'lyrics',name:'Lyrics Video',icon:'music',aspect:'9:16',music:true,
+ {id:'lyrics',category:'creator',level:'Medium',bestFor:'Songs + artist clips',keywords:'lyrics music song karaoke artist performance',name:'Lyrics Video',icon:'music',aspect:'9:16',music:true,
   tagline:'Four lines, karaoke timing, beat included. Add your song in Audio.',
   slots:[
    {label:'Line 1 visual',hint:'Performance clip or moody background',dur:4,hue:280,transition:'crossfade'},
@@ -1679,7 +1685,7 @@ var TEMPLATES=[
    {text:'The line everybody sings',slot:2,at:.2,dur:3.6,x:.5,y:.72,size:56,style:'karaoke',accent:true},
    {text:'Artist name — song title',slot:3,at:.2,dur:3.6,x:.5,y:.72,size:48,style:'karaoke'}],
   sticker:{shape:'note',slot:0,at:.3,dur:3,x:.85,y:.16,size:88}},
- {id:'photo-story',name:'Photo Story',icon:'image',aspect:'4:5',music:true,
+ {id:'photo-story',category:'story',level:'Easy',bestFor:'Trips, events, memories',keywords:'photo story trip event memory throwback slideshow',name:'Photo Story',icon:'image',aspect:'4:5',music:true,
   tagline:'Five photos with slow zooms and handwritten notes. Trips, events, throwbacks.',
   slots:[
    {label:'Opening photo',hint:'The one that makes people stop',dur:2.4,hue:200,effect:'kenburns',transition:'crossfade'},
@@ -1691,7 +1697,7 @@ var TEMPLATES=[
    {text:'Our story',slot:0,at:.15,dur:2.1,x:.5,y:.14,size:58,style:'serif-elegant'},
    {text:'that day still lives here',slot:2,at:.2,dur:2.1,x:.5,y:.87,size:48,style:'handwritten',accent:true},
    {text:'until the next one',slot:4,at:.2,dur:2.1,x:.5,y:.87,size:50,style:'handwritten'}]},
- {id:'meme',name:'Meme / Skit',icon:'laugh',aspect:'1:1',music:true,
+ {id:'meme',category:'fun',level:'Easy',bestFor:'Skits + reactions',keywords:'meme skit funny reaction pov comedy',name:'Meme / Skit',icon:'laugh',aspect:'1:1',music:true,
   tagline:'Setup, reaction, punchline. Big text, fast cuts, square for every feed.',
   slots:[
    {label:'Setup',hint:'Normal moment, before it goes wrong',dur:2.5,hue:45,transition:'none'},
@@ -1702,7 +1708,7 @@ var TEMPLATES=[
    {text:'…until it was not',slot:1,at:.15,dur:2.2,x:.5,y:.87,size:52,style:'shadow-pop',accent:true},
    {text:'Tag who this reminds you of',slot:2,at:.2,dur:2.7,x:.5,y:.87,size:44,style:'bold-caption'}],
   sticker:{shape:'smiley',slot:1,at:.2,dur:2.1,x:.85,y:.18,size:96}},
- {id:'business-promo',name:'Business Promo',icon:'briefcase',aspect:'16:9',music:false,
+ {id:'business-promo',category:'business',level:'Easy',bestFor:'Local business adverts',keywords:'business promo shop local advert customer contact',name:'Business Promo',icon:'briefcase',aspect:'16:9',music:false,
   tagline:'Shop, team, happy customer, contact card — a 13-second advert for your business.',
   slots:[
    {label:'Shop / front',hint:'Outside or inside, widest clean shot',dur:3,hue:210,transition:'crossfade'},
@@ -1713,7 +1719,192 @@ var TEMPLATES=[
    {text:'Your business name',slot:0,at:.2,dur:2.6,x:.5,y:.85,size:52,style:'news',accent:true},
    {text:'What you do, done well',slot:1,at:.2,dur:3.4,x:.5,y:.14,size:48,style:'bold-caption'},
    {text:'Customers keep coming back',slot:2,at:.2,dur:2.6,x:.5,y:.85,size:44,style:'pill-label'},
-   {text:'Your area · Call / WhatsApp your number',slot:3,at:.2,dur:2.7,x:.5,y:.82,size:42,style:'news'}]}];
+   {text:'Your area · Call / WhatsApp your number',slot:3,at:.2,dur:2.7,x:.5,y:.82,size:42,style:'news'}]},
+ {id:'how-to',name:'How-To Tutorial',icon:'book',category:'creator',level:'Medium',bestFor:'Teaching one clear skill',keywords:'tutorial how to teach steps lesson guide diy',aspect:'9:16',music:false,
+  tagline:'Problem, three steps, result — teach one thing without rambling.',
+  slots:[
+   {label:'The problem',hint:'Show the pain in the first seconds',dur:3,hue:18,transition:'crossfade'},
+   {label:'Step 1',hint:'First action, hands close to camera',dur:4,hue:210,transition:'slide'},
+   {label:'Step 2',hint:'The key move people usually miss',dur:4,hue:160,transition:'slide'},
+   {label:'Step 3',hint:'Finish it cleanly',dur:3,hue:265,transition:'crossfade'},
+   {label:'Result',hint:'Before/after or the finished thing',dur:3,hue:45,preset:'vivid',transition:'zoom'}],
+  texts:[
+   {text:'How to fix this in 3 steps',slot:0,at:.15,dur:2.6,x:.5,y:.14,size:50,style:'bold-caption',accent:true},
+   {text:'Step 1 — start here',slot:1,at:.2,dur:3.2,x:.5,y:.87,size:46,style:'pill-label'},
+   {text:'Step 2 — the key move',slot:2,at:.2,dur:3.2,x:.5,y:.87,size:46,style:'pill-label'},
+   {text:'Step 3 — finish clean',slot:3,at:.2,dur:2.5,x:.5,y:.87,size:46,style:'pill-label'},
+   {text:'Save this for later',slot:4,at:.2,dur:2.6,x:.5,y:.84,size:50,style:'shadow-pop',accent:true}],
+  captions:[
+   {slot:0,text:'Here is the problem, and the fix'},
+   {slot:1,text:'Step one, start like this'},
+   {slot:2,text:'Step two is the key move'},
+   {slot:3,text:'Step three, finish it clean'},
+   {slot:4,text:'Save this and try it today'}]},
+ {id:'before-after',name:'Before & After',icon:'swap',category:'sell',level:'Easy',bestFor:'Makeovers, repairs, results',keywords:'before after transformation makeover repair result proof',aspect:'9:16',music:true,
+  tagline:'The transformation arc: rough start, work, reveal. Proof sells.',
+  slots:[
+   {label:'Before',hint:'The honest starting point, same angle as the reveal',dur:3,hue:220,transition:'crossfade'},
+   {label:'The work',hint:'Process clip — hands, tools, effort',dur:4,hue:35,transition:'slide'},
+   {label:'Detail moment',hint:'Close-up of the change happening',dur:3,hue:160,transition:'crossfade'},
+   {label:'After reveal',hint:'Same angle as Before, best light',dur:3.5,hue:320,preset:'vivid',transition:'zoom'}],
+  texts:[
+   {text:'Before',slot:0,at:.2,dur:2.5,x:.5,y:.15,size:62,style:'outline'},
+   {text:'The work nobody sees',slot:1,at:.2,dur:3.4,x:.5,y:.87,size:46,style:'bold-caption'},
+   {text:'Watch the detail',slot:2,at:.2,dur:2.5,x:.5,y:.15,size:48,style:'pill-label'},
+   {text:'After — want yours done?',slot:3,at:.2,dur:3,x:.5,y:.84,size:50,style:'shadow-pop',accent:true}],
+  sticker:{shape:'sparkle',slot:3,at:.25,dur:2.8,x:.85,y:.18,size:96}},
+ {id:'unboxing',name:'Unboxing',icon:'package',category:'sell',level:'Easy',bestFor:'New stock + first impressions',keywords:'unboxing package reveal product review first look',aspect:'9:16',music:true,
+  tagline:'Sealed box to first use, with the reveal held to the right beat.',
+  slots:[
+   {label:'Sealed box',hint:'Package in hand, build curiosity',dur:2.5,hue:265,transition:'zoom'},
+   {label:'Opening',hint:'Tape, lid, first peek inside',dur:3,hue:18,transition:'slide'},
+   {label:'The reveal',hint:'Lift it out toward camera',dur:3,hue:45,preset:'vivid',transition:'flash'},
+   {label:'Details',hint:'Close-ups: finish, size, extras in the box',dur:3.5,hue:160,transition:'crossfade'},
+   {label:'First use / verdict',hint:'Use it, react honestly',dur:3,hue:210,transition:'crossfade'}],
+  texts:[
+   {text:'It finally arrived',slot:0,at:.15,dur:2.1,x:.5,y:.15,size:52,style:'shadow-pop',accent:true},
+   {text:'Let us open it',slot:1,at:.2,dur:2.5,x:.5,y:.87,size:48,style:'bold-caption'},
+   {text:'Look at that',slot:2,at:.2,dur:2.5,x:.5,y:.15,size:54,style:'gradient',accent:true},
+   {text:'The details matter',slot:3,at:.2,dur:3,x:.5,y:.87,size:46,style:'pill-label'},
+   {text:'Worth it? Full review next',slot:4,at:.2,dur:2.6,x:.5,y:.84,size:46,style:'bold-caption'}]},
+ {id:'testimonial',name:'Customer Testimonial',icon:'award',category:'business',level:'Easy',bestFor:'Trust + social proof',keywords:'testimonial review customer trust proof rating business',aspect:'4:5',music:false,
+  tagline:'A happy customer does the selling: problem, experience, verdict.',
+  slots:[
+   {label:'Customer intro',hint:'Face to camera, name + what they bought',dur:3,hue:210,transition:'crossfade'},
+   {label:'Their problem',hint:'What life was like before',dur:4,hue:18,transition:'crossfade'},
+   {label:'The experience',hint:'Working with you, delivery, result',dur:4,hue:160,transition:'slide'},
+   {label:'Verdict + rating',hint:'Would they recommend you? Say it plainly',dur:3,hue:45,preset:'vivid',transition:'crossfade'}],
+  texts:[
+   {text:'Real customer, real result',slot:0,at:.15,dur:2.6,x:.5,y:.13,size:48,style:'pill-label',accent:true},
+   {text:'“I had tried everything”',slot:1,at:.2,dur:3.4,x:.5,y:.86,size:46,style:'serif-elegant'},
+   {text:'“Then this changed it”',slot:2,at:.2,dur:3.4,x:.5,y:.86,size:46,style:'serif-elegant'},
+   {text:'Your business name',slot:3,at:.2,dur:2.6,x:.5,y:.84,size:50,style:'news',accent:true}],
+  captions:[
+   {slot:0,text:'My name is on the screen, here is my story'},
+   {slot:1,text:'Before, this was my biggest problem'},
+   {slot:2,text:'The experience was smooth from start to finish'},
+   {slot:3,text:'I recommend them, five stars'}],
+  sticker:{shape:'star',slot:3,at:.25,dur:2.5,x:.85,y:.18,size:92}},
+ {id:'event-recap',name:'Event Recap',icon:'calendar',category:'story',level:'Medium',bestFor:'Parties, launches, match days',keywords:'event recap party launch concert wedding match highlight',aspect:'9:16',music:true,
+  tagline:'Best moments in rising order, ending on the shot everyone shares.',
+  slots:[
+   {label:'Arrival / venue',hint:'Establishing shot, sign or crowd arriving',dur:2.5,hue:265,transition:'crossfade'},
+   {label:'First highlight',hint:'Energy up — performance, goal, entrance',dur:2.5,hue:18,transition:'flash'},
+   {label:'People moment',hint:'Faces, laughter, the human bit',dur:2.5,hue:45,transition:'crossfade'},
+   {label:'Peak moment',hint:'The biggest cheer or reveal',dur:3,hue:320,preset:'vivid',transition:'zoom'},
+   {label:'Closing shot',hint:'Group photo, sunset, thank-you moment',dur:3,hue:160,effect:'kenburns',transition:'crossfade'}],
+  texts:[
+   {text:'Last night was different',slot:0,at:.15,dur:2.1,x:.5,y:.15,size:52,style:'gradient',accent:true},
+   {text:'The energy was real',slot:1,at:.2,dur:2.1,x:.5,y:.87,size:48,style:'shadow-pop'},
+   {text:'These faces say it all',slot:2,at:.2,dur:2.1,x:.5,y:.15,size:46,style:'handwritten'},
+   {text:'That moment',slot:3,at:.2,dur:2.5,x:.5,y:.87,size:56,style:'bold-caption',accent:true},
+   {text:'Until the next one',slot:4,at:.2,dur:2.6,x:.5,y:.85,size:50,style:'serif-elegant'}]},
+ {id:'announcement',name:'Announcement',icon:'megaphone',category:'creator',level:'Easy',bestFor:'Launches, dates, big news',keywords:'announcement launch date news countdown coming soon drop',aspect:'1:1',music:true,
+  tagline:'Tease, build, reveal the date. Square so it lands in every feed.',
+  slots:[
+   {label:'The tease',hint:'Something is coming — do not show it yet',dur:2.5,hue:265,effect:'pulse',transition:'flash'},
+   {label:'The build',hint:'Hints, behind-the-scenes, countdown energy',dur:3,hue:18,transition:'slide'},
+   {label:'The reveal',hint:'The thing itself, biggest shot you have',dur:3.5,hue:45,preset:'vivid',transition:'zoom'},
+   {label:'Date + action',hint:'When, where, what to do next',dur:3,hue:160,transition:'crossfade'}],
+  texts:[
+   {text:'Something is coming',slot:0,at:.15,dur:2.1,x:.5,y:.16,size:54,style:'outline'},
+   {text:'We have been working quietly',slot:1,at:.2,dur:2.6,x:.5,y:.86,size:46,style:'bold-caption'},
+   {text:'It is here',slot:2,at:.2,dur:3,x:.5,y:.16,size:64,style:'gradient',accent:true},
+   {text:'Save the date — link in bio',slot:3,at:.2,dur:2.6,x:.5,y:.84,size:48,style:'shadow-pop',accent:true}],
+  sticker:{shape:'burst',slot:2,at:.25,dur:2.8,x:.85,y:.2,size:104}}];
+
+
+var TEMPLATE_CATEGORIES=[
+ {id:'all',name:'All',icon:'grid'},
+ {id:'creator',name:'Creator',icon:'video'},
+ {id:'sell',name:'Sell',icon:'tag'},
+ {id:'story',name:'Story',icon:'image'},
+ {id:'business',name:'Business',icon:'briefcase'},
+ {id:'fun',name:'Fun',icon:'laugh'},
+ {id:'favourites',name:'Favourites',icon:'bookmark'}];
+function templateCategory(id){for(var i=0;i<TEMPLATE_CATEGORIES.length;i++)
+ if(TEMPLATE_CATEGORIES[i].id===id)return TEMPLATE_CATEGORIES[i];return TEMPLATE_CATEGORIES[0];}
+function filterTemplates(category,query,favourites,sort){
+ var q=String(query||'').trim().toLowerCase();
+ var favs={};(favourites||[]).forEach(function(id){favs[id]=true;});
+ var out=TEMPLATES.filter(function(t){
+  if(category==='favourites'&&!favs[t.id])return false;
+  if(category&&category!=='all'&&category!=='favourites'&&t.category!==category)return false;
+  if(!q)return true;
+  var hay=(t.name+' '+t.tagline+' '+(t.keywords||'')+' '+(t.bestFor||'')+' '+
+   templateCategory(t.category).name+' '+t.aspect+' '+
+   t.slots.map(function(s){return s.label+' '+s.hint;}).join(' ')).toLowerCase();
+  return q.split(/\s+/).every(function(w){return hay.indexOf(w)>=0;});});
+ if(sort==='shortest')out=out.slice().sort(function(a,b){return templateDuration(a)-templateDuration(b);});
+ else if(sort==='slots')out=out.slice().sort(function(a,b){return b.slots.length-a.slots.length;});
+ else if(sort==='name')out=out.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
+ return out;}
+/* Storyboard model for the preview sheet: proportional scenes with
+   themed hues + the words that appear in each scene. */
+function templatePreviewModel(t,themeId){
+ if(!t)return null;var theme=templateTheme(themeId),starts=slotStarts(t.slots);
+ var total=templateDuration(t);
+ return{id:t.id,name:t.name,aspect:t.aspect,duration:total,
+  category:templateCategory(t.category).name,level:t.level||'Easy',
+  bestFor:t.bestFor||'',music:!!t.music,
+  scenes:t.slots.map(function(s,i){return{index:i,label:s.label,hint:s.hint,
+   start:starts[i],dur:s.dur,pct:total?s.dur/total*100:0,
+   hue:((s.hue+theme.hueShift)%360+360)%360,
+   transition:s.transition||'crossfade',effect:s.effect||'none',
+   words:(t.texts||[]).filter(function(tx){return tx.slot===i;})
+    .map(function(tx){return tx.text;})};}),
+  captions:(t.captions||[]).map(function(c){return c.text;})};}
+/* Day 18 brand kit: saved once on-device, applied to every new
+   template — name/handle fill the placeholders, colours take over
+   accents + label pills, optional corner bug rides the whole edit.
+   It never touches media or existing projects. */
+var BRAND_STYLES=['pill-label','minimal','news','gradient','bold-caption'];
+var BRAND_POSITIONS=['top-left','top-right','bottom-left','bottom-right'];
+function brandColor(v,fallback){return /^#[0-9a-f]{6}$/i.test(String(v||''))?String(v).toLowerCase():fallback;}
+function normalizeBrandKit(raw){
+ raw=(raw&&typeof raw==='object')?raw:{};
+ function txt(v,n){return String(v==null?'':v).trim().slice(0,n);}
+ return{enabled:!!raw.enabled,name:txt(raw.name,48),handle:txt(raw.handle,32),
+  tagline:txt(raw.tagline,64),cta:txt(raw.cta,64),
+  primary:brandColor(raw.primary,'#7c5cff'),
+  secondary:brandColor(raw.secondary,'#ff4d8d'),
+  style:BRAND_STYLES.indexOf(raw.style)>=0?raw.style:'pill-label',
+  position:BRAND_POSITIONS.indexOf(raw.position)>=0?raw.position:'top-right',
+  watermark:raw.watermark!==false};}
+function brandInitials(name){var parts=String(name||'').trim().split(/\s+/).filter(Boolean);
+ if(!parts.length)return'';
+ return parts.slice(0,2).map(function(w){return w[0].toUpperCase();}).join('');}
+function applyBrandKit(project,rawBrand,uidFn){
+ var brand=normalizeBrandKit(rawBrand);uidFn=uidFn||uid;
+ if(!project||!brand.enabled)return project;
+ project.texts=(project.texts||[]).filter(function(tx){return !tx.brand;});
+ project.texts.forEach(function(tx){
+  if(tx.kind==='sticker'){tx.color=brand.primary;return;}
+  var text=String(tx.text||'');
+  if(/your name/i.test(text))
+   text=brand.name?(brand.name+(brand.tagline?' · '+brand.tagline:'')):text;
+  else if(/your (business|product) name/i.test(text)&&brand.name)text=brand.name;
+  else if(/artist name/i.test(text)&&brand.name)
+   text=text.replace(/artist name/i,brand.name);
+  if(/call \/ whatsapp your number/i.test(text)&&brand.handle)
+   text=text.replace(/call \/ whatsapp your number/i,brand.handle);
+  if(brand.cta&&/(dm to order|follow for part|save the date|want yours done)/i.test(text))
+   text=brand.cta;
+  tx.text=text;
+  if(tx.colorCustom){tx.color=brand.primary;}
+  if(tx.bg||tx.style==='pill-label'||tx.style==='news')tx.bgColor=brand.primary;});
+ var total=totalDur(project.clips||[]);
+ var label=brand.handle||brand.name;
+ if(brand.watermark&&label&&total>0){
+  var pos={'top-left':[.16,.07],'top-right':[.84,.07],
+   'bottom-left':[.16,.93],'bottom-right':[.84,.93]}[brand.position];
+  var bug={id:uidFn(),text:label,start:0,dur:total,x:pos[0],y:pos[1],
+   size:30,color:'#ffffff',bg:true,bgColor:brand.primary,anim:'fade',
+   kind:'text',brand:true};
+  bug=applyTextStyle(bug,brand.style);bug.bg=true;bug.bgColor=brand.primary;
+  bug.color='#ffffff';bug.colorCustom=true;bug.brand=true;
+  project.texts.push(bug);}
+ project.brand=brand;return project;}
 function templateById(id){for(var i=0;i<TEMPLATES.length;i++)
  if(TEMPLATES[i].id===id)return TEMPLATES[i];return null;}
 function templateDuration(t){return t.slots.reduce(function(a,s){return a+s.dur;},0);}
@@ -1753,9 +1944,10 @@ function buildTemplate(id,opts){
    style:'bold-caption',position:'bottom',size:44,karaoke:true,
    background:true,show:true,maxWords:6,wordTimed:false,
    source:'Template captions — edit or regenerate'};}
- return{name:t.name+' — my edit',aspect:t.aspect,clips:clips,texts:texts,
+ var built={name:t.name+' — my edit',aspect:t.aspect,clips:clips,texts:texts,
   overlays:[],audios:[],captions:captions,templateId:t.id,theme:theme.id,
-  music:!!t.music};}
+  music:!!t.music};
+ return applyBrandKit(built,opts.brand,uidFn);}
 /* Placeholder slots in a project, with timeline starts + progress. */
 function templateSlots(project){
  var out=[],acc=0;
@@ -1811,7 +2003,8 @@ function projectToTemplate(project,name,uidFn){
    hue:o.hue==null?190:o.hue,duration:o.dur,trimStart:0,volume:0});
   return n;});
  return{id:uidFn(),name:(name||'My template').slice(0,60),
-  aspect:clone.aspect||'9:16',clips:clips,texts:clone.texts||[],
+  aspect:clone.aspect||'9:16',clips:clips,
+  texts:(clone.texts||[]).filter(function(t){return !t.brand;}),
   overlays:overlays,captions:clone.captions||null,created:Date.now()};}
 /* Fresh editable copy of a saved user template (new ids everywhere so
    edits never touch the saved recipe). */
@@ -3156,6 +3349,11 @@ return{clamp:clamp,fmtTime:fmtTime,clipDur:clipDur,totalDur:totalDur,clipAt:clip
  applyChromaKey:applyChromaKey,maskAlpha:maskAlpha,
  applyPersonMask:applyPersonMask,
  TEMPLATE_THEMES:TEMPLATE_THEMES,templateTheme:templateTheme,
+ TEMPLATE_CATEGORIES:TEMPLATE_CATEGORIES,templateCategory:templateCategory,
+ filterTemplates:filterTemplates,templatePreviewModel:templatePreviewModel,
+ BRAND_STYLES:BRAND_STYLES,BRAND_POSITIONS:BRAND_POSITIONS,
+ normalizeBrandKit:normalizeBrandKit,brandInitials:brandInitials,
+ applyBrandKit:applyBrandKit,
  TEMPLATES:TEMPLATES,templateById:templateById,
  templateDuration:templateDuration,buildTemplate:buildTemplate,
  templateSlots:templateSlots,templateProgress:templateProgress,

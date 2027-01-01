@@ -52,8 +52,31 @@
     <input type="file" id="bulkSlotInput" accept="video/*,image/*" multiple hidden>
     <div class="propHead"><span data-icon="layout" data-icon-size="15"></span>Templates — start from a finished shape</div>
     <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Pick one and the pacing, text and transitions are already placed. Swap your own video or photo into each labelled slot, edit the words, export. Your current project stays saved under Projects.</span></p>
+    <div class="tplTools">
+     <label class="tplSearch"><span data-icon="search" data-icon-size="16"></span><input id="tplSearch" type="search" placeholder="Search templates, e.g. sell, tutorial, wedding…" aria-label="Search templates"></label>
+     <label class="tplSort"><span>Sort</span><select id="tplSort" aria-label="Sort templates"><option value="recommended">Recommended</option><option value="shortest">Shortest first</option><option value="slots">Most slots</option><option value="name">Name A–Z</option></select></label>
+    </div>
+    <div class="chiprow" id="tplCats" role="group" aria-label="Template category"></div>
     <div class="chiprow" id="tplThemes" role="group" aria-label="Template colour theme"></div>
+    <p class="note" id="tplCount" aria-live="polite"></p>
     <div id="tplGrid"></div>
+    <div class="brandCard" id="brandCard">
+     <div class="brandHead"><span data-icon="palette" data-icon-size="17"></span><b>Brand kit</b><span class="mini">saved on this device</span>
+      <label class="brandToggle"><input type="checkbox" id="brandEnabled"> Apply to new templates</label></div>
+     <p class="note"><span data-icon="info" data-icon-size="14"></span><span>Set it once: your name and handle fill template placeholders, your colours take over accents and labels, and an optional corner bug rides the whole edit. Existing projects are never changed.</span></p>
+     <div class="brandGrid">
+      <label>Brand / business name<input id="brandName" maxlength="48" placeholder="e.g. Bangees Labs"></label>
+      <label>Handle / contact<input id="brandHandle" maxlength="32" placeholder="e.g. @bangeeslabs"></label>
+      <label>Tagline<input id="brandTagline" maxlength="64" placeholder="e.g. Ideas into products"></label>
+      <label>Call to action<input id="brandCta" maxlength="64" placeholder="e.g. DM to order — we deliver"></label>
+      <label>Primary colour<input id="brandPrimary" type="color" value="#7c5cff"></label>
+      <label>Secondary colour<input id="brandSecondary" type="color" value="#ff4d8d"></label>
+      <label>Label style<select id="brandStyle"><option value="pill-label">Pill Label</option><option value="minimal">Minimal</option><option value="news">News Lower-third</option><option value="gradient">Gradient</option><option value="bold-caption">Bold Caption</option></select></label>
+      <label>Corner bug position<select id="brandPosition"><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select></label>
+     </div>
+     <label class="brandToggle"><input type="checkbox" id="brandWatermark" checked> Show corner bug with my handle/name</label>
+     <div class="brandPreview" id="brandPreview" aria-live="polite"></div>
+    </div>
     <div id="slotPanel"></div>
     <input type="file" id="slotInput" accept="video/*,image/*" hidden>
     <div class="propHead"><span data-icon="save" data-icon-size="15"></span>My templates</div>
