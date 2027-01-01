@@ -21,7 +21,11 @@
 </header>
 <div id="recoveryBanner" hidden></div>
 <main>
- <section id="stageWrap">
+ <section id="stageWrap" aria-label="Preview stage">
+  <div id="contextBar"><span class="ctxDot" aria-hidden="true"></span>
+   <span id="ctxProject">CutLab project</span><span class="ctxSep" aria-hidden="true"></span>
+   <span id="ctxSelection">Nothing selected</span>
+   <span class="ctxChip"><span data-icon="lock" data-icon-size="13"></span>On-device</span></div>
   <div id="stage"><canvas id="preview" width="405" height="720"></canvas>
    <div id="stageHint"><span data-icon="film" data-icon-size="18"></span> Add media below, or press play on the sample project</div></div>
   <div id="transport">
@@ -35,8 +39,8 @@
   </div>
  </section>
 
- <section id="panel">
-  <nav id="tabs">
+ <section id="panel" aria-label="Tools and inspector">
+  <nav id="tabs" aria-label="Editor tools">
    <button data-tab="media" class="on" title="Media"><span data-icon="film"></span><span>Media</span></button>
    <button data-tab="text" title="Text and styles"><span data-icon="type"></span><span>Text</span></button>
    <button data-tab="sticker" title="Stickers"><span data-icon="sticker"></span><span>Stickers</span></button>
@@ -46,6 +50,8 @@
    <button data-tab="tools" title="Magic tools"><span data-icon="wand"></span><span>Tools</span></button>
   </nav>
   <div id="tabBody">
+   <div id="inspectorHead"><span class="inspectorIcon" data-icon="sliders" data-icon-size="18"></span>
+    <span class="inspectorText"><b id="inspectorTitle">Media</b><small id="inspectorSub">Templates, clips and overlays</small></span></div>
    <div class="tabpage on" id="tab-media">
     <div id="tourPrompt" hidden></div>
     <div id="firstEdit"></div>

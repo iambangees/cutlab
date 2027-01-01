@@ -1767,6 +1767,48 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.spli
  await page.setViewport({width:1280,height:900});await sleep(300);
 
 
+
+ /* Day 18.5: dashboard shell — rail | stage | inspector, timeline below */
+ await page.evaluate(async()=>{await window.__cutlab.loadSample();
+  document.querySelector('#tabs button[data-tab="media"]').click();
+  document.getElementById('tabBody').scrollTop=0;window.scrollTo(0,0);});
+ await page.setViewport({width:1280,height:900});await sleep(600);
+ const dash=await page.evaluate(()=>{
+  const r=id=>{const b=document.getElementById(id).getBoundingClientRect();return{left:b.left,right:b.right,top:b.top,bottom:b.bottom,width:b.width,height:b.height};};
+  const rail=r('tabs'),stage=r('stageWrap'),insp=r('tabBody'),tl=r('timelineWrap'),pv=r('preview');
+  const labels=[...document.querySelectorAll('.tlabel')].map(n=>n.getBoundingClientRect());
+  return{rail,stage,insp,tl,pv,
+   labelsVisible:labels.every(b=>b.left>=tl.left-1&&b.right<=tl.right+1&&b.width>=58),
+   centreDelta:Math.abs((pv.left+pv.width/2)-(stage.left+stage.width/2)),
+   ctx:document.getElementById('ctxSelection').textContent,
+   inspTitle:document.getElementById('inspectorTitle').textContent,
+   noOverflow:document.documentElement.scrollWidth<=document.documentElement.clientWidth+1};});
+ log('dashboard desktop: rail/stage/inspector in place, timeline below',
+  dash.rail.right<=dash.stage.left+1&&dash.stage.right<=dash.insp.left+1&&
+  dash.tl.top>=dash.stage.bottom-1&&dash.tl.left<=dash.rail.left+1&&dash.noOverflow,
+  JSON.stringify({rail:dash.rail.left,stage:dash.stage.left,insp:dash.insp.left,tl:dash.tl.top}));
+ log('dashboard desktop: preview centred, labels unclipped, context live',
+  dash.centreDelta<3&&dash.labelsVisible&&/Purple intro/.test(dash.ctx)&&dash.inspTitle==='Media',
+  'centreDelta='+dash.centreDelta.toFixed(1)+' ctx='+dash.ctx);
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-dashboard.png')});
+ await page.setViewport({width:360,height:740});await sleep(600);
+ await page.evaluate(()=>window.scrollTo(0,0));await sleep(250);
+ const dashM=await page.evaluate(()=>{
+  const r=id=>{const b=document.getElementById(id).getBoundingClientRect();return{left:b.left,right:b.right,top:b.top,bottom:b.bottom,width:b.width,height:b.height};};
+  const stage=r('stageWrap'),tl=r('timelineWrap'),tabs=r('tabs'),body=r('tabBody'),pv=r('preview');
+  const labels=[...document.querySelectorAll('.tlabel')].map(n=>n.getBoundingClientRect());
+  return{stage,tl,tabs,body,
+   labelsVisible:labels.every(b=>b.left>=tl.left-1&&b.right<=tl.right+1),
+   centreDelta:Math.abs((pv.left+pv.width/2)-(stage.left+stage.width/2)),
+   noOverflow:document.documentElement.scrollWidth<=document.documentElement.clientWidth+1};});
+ log('dashboard mobile: stage/timeline/tools/inspector stacked, no overlap',
+  dashM.stage.bottom<=dashM.tl.top+1&&dashM.tl.bottom<=dashM.tabs.top+1&&
+  dashM.tabs.bottom<=dashM.body.top+1&&dashM.noOverflow);
+ log('dashboard mobile: preview centred, labels unclipped',
+  dashM.centreDelta<3&&dashM.labelsVisible,'centreDelta='+dashM.centreDelta.toFixed(1));
+ await page.screenshot({path:path.join(__dirname,'test-screenshot-dashboard-mobile.png')});
+ await page.setViewport({width:1280,height:900});await sleep(300);
+
  log('zero page errors',errors.length===0,errors.slice(0,3).join(' | '));
  await browser.close();server.close();
  const passed=results.filter(Boolean).length;

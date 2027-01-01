@@ -5,6 +5,7 @@ function hydrateIcons(root){(root||document).querySelectorAll('[data-icon]').for
 hydrateIcons();
 const canvas=$('#preview'),ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});
 let project=null,playhead=0,playing=false,pxPerSec=46,sel={kind:'clip',id:null};
+const TL_GUTTER=72; /* Day 18.5: timeline label gutter, one source */
 let mediaEls={}; // id -> {el,type,url,thumb}
 let undoStack=[],redoStack=[],rafId=null,lastTs=0,exporting=false;
 
@@ -1311,7 +1312,7 @@ function render(t,skipDom){
  if(!skipDom&&trackUI.point&&Math.abs(t-trackUI.point.t)<.06)
   drawTrackMarkerAt(trackUI.point.x,trackUI.point.y);
  if(!skipDom){$('#timeLabel').textContent=H.fmtTime(t)+' / '+H.fmtTime(total());
-  const ph=$('#playhead');if(ph)ph.style.left=(56+t*pxPerSec)+'px';
+  const ph=$('#playhead');if(ph)ph.style.left=(TL_GUTTER+t*pxPerSec)+'px';
   $('#stageHint').style.display=project.clips.length?'none':'flex';
   updateTranscriptActive(t);updateKfPlayhead();}}
 function drawText(tx,t,w,h){
@@ -1425,8 +1426,8 @@ function renderTimeline(){
  if(emptyBox){const empty=!project.clips.length;
   emptyBox.hidden=!empty;
   if(empty)emptyBox.innerHTML=I('film',20)+'<span>No clips yet — add media or start a template in the Media tab, and your story appears here.</span>';}
- const dur=total(),width=Math.max(dur*pxPerSec+80,$('#timelineScroll').clientWidth-56);
- $('#timeline').style.width=(width+56)+'px';
+ const dur=total(),width=Math.max(dur*pxPerSec+80,$('#timelineScroll').clientWidth-TL_GUTTER);
+ $('#timeline').style.width=(width+TL_GUTTER)+'px';
  const ruler=$('#ruler');ruler.innerHTML='';ruler.style.width=width+'px';
  const step=pxPerSec>70?1:pxPerSec>34?2:5;
  for(let s=0;s<=dur+step;s+=step){const sp=el('<span>'+H.fmtTime(s)+'</span>');sp.style.left=(s*pxPerSec)+'px';ruler.appendChild(sp);
@@ -1472,7 +1473,7 @@ function renderTimeline(){
   const marks=activeBeatTimes().slice(0,600);
   for(const m of marks){const d=document.createElement('div');
    d.className='beatMarker'+(m.down?' down':'');
-   d.style.left=(56+m.t*pxPerSec)+'px';tl.appendChild(d);}}
+   d.style.left=(TL_GUTTER+m.t*pxPerSec)+'px';tl.appendChild(d);}}
  render(playhead);}
 const waveCache={};
 async function drawWave(cv,a){const key=a.id+':'+(a.offset||0)+':'+a.dur;
@@ -1530,7 +1531,7 @@ function renderTimelineLight(node,item,kind){
   if(item.dur)node.style.width=Math.max(28,item.dur*pxPerSec-3)+'px';}}
 $('#ruler').addEventListener('pointerdown',e=>{pause();
  const rect=$('#timeline').getBoundingClientRect();
- const seek=ev=>{let t=H.clamp((ev.clientX-rect.left-56)/pxPerSec,0,total());
+ const seek=ev=>{let t=H.clamp((ev.clientX-rect.left-TL_GUTTER)/pxPerSec,0,total());
   if(beatSnapOn())t=H.snapTime(t,beatTimeList(),10/pxPerSec);
   playhead=t;render(playhead);syncMedia(playhead,false);};
  seek(e);const mv=ev=>seek(ev);const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);};
@@ -3445,7 +3446,35 @@ function bindSpeedPanel(c){
 }
 
 
+
+/* Day 18.5: dashboard context — stage bar + inspector head always say
+   where you are and what is selected, on desktop and mobile alike. */
+const TAB_META={media:['Media','Templates, clips and overlays'],
+ text:['Text','Styles, fonts and animation'],
+ sticker:['Stickers','Shapes, emoji and colour'],
+ audio:['Audio','Music, beats and sound effects'],
+ filter:['Filters','Presets and colour grade'],
+ clip:['Clip','Speed, transitions and effects'],
+ tools:['Tools','Captions, silence, beats and safety']};
+function selectionLabel(){
+ if(!project||!sel.id)return 'Nothing selected';
+ const pools={clip:project.clips,overlay:overlays(),text:project.texts,audio:project.audios};
+ const item=(pools[sel.kind]||[]).find(x=>x.id===sel.id);
+ if(!item)return 'Nothing selected';
+ const name=item.name||item.text||((H.stickerShape(item.shape)||{}).name+' sticker')||'Untitled';
+ return sel.kind[0].toUpperCase()+sel.kind.slice(1)+' · '+name;}
+function renderContext(){
+ if(!project)return;
+ const active=document.querySelector('#tabs button.on');
+ const meta=TAB_META[active?active.dataset.tab:'media']||TAB_META.media;
+ const title=$('#inspectorTitle'),sub=$('#inspectorSub');
+ if(title)title.textContent=meta[0];
+ if(sub)sub.textContent=meta[1]+' — '+selectionLabel();
+ const cp=$('#ctxProject'),cs=$('#ctxSelection');
+ if(cp)cp.textContent=project.name+' · '+project.aspect+' · '+H.fmtTime(total());
+ if(cs)cs.textContent=selectionLabel();}
 function renderProps(){
+ renderContext();
  const c=selClip()||project.clips[0];
  const thumbBg=c?(c.type==='sample'?'linear-gradient(135deg,hsl('+c.hue+',85%,55%),hsl('+((c.hue+70)%360)+',85%,35%))'
    :(mediaEls[c.id]&&mediaEls[c.id].thumb?'url('+mediaEls[c.id].thumb+')':'linear-gradient(135deg,#ff9a5c,#c44dff 55%,#4d7cff)'))
@@ -3565,7 +3594,7 @@ function renderProps(){
 $('#aspectSel').onchange=e=>{snapshot();project.aspect=e.target.value;applyAspect();refresh();save();};
 let previewQualityId='full';
 try{previewQualityId=H.previewQuality(localStorage.getItem('cutlab-preview-quality')).id;}catch(e){}
-function applyAspect(){const s=H.previewSize(project.aspect,previewQualityId);canvas.width=s.w;canvas.height=s.h;$('#aspectSel').value=project.aspect;}
+function applyAspect(){const s=H.previewSize(project.aspect,previewQualityId);canvas.width=s.w;canvas.height=s.h;$('#aspectSel').value=project.aspect;document.documentElement.style.setProperty('--preview-ar',s.w/s.h);}
 function setPreviewQuality(id){previewQualityId=H.previewQuality(id).id;
  try{localStorage.setItem('cutlab-preview-quality',previewQualityId);}catch(e){}
  applyAspect();render(playhead);renderHealth(true);}
